@@ -3,11 +3,11 @@
 
 (package! vertico
   :recipe (:host github :repo "minad/vertico" :files (:defaults "extensions/vertico-*.el"))
-  :pin "6976caba3c83799e54d3e2647f6dee79f18869b2")
+  :pin "927a310c084cefba91bfe7abea71668ba0d557a7")
 
 (package! orderless
   :recipe (:host github :repo "oantolin/orderless")
-  :pin "e271a8ec938929b726331236cf56d1c44571122e")
+  :pin "4ca773f20884ce49d142bd9f45da067edb415473")
 
 (package! consult
   :recipe (:host github :repo "minad/consult")
