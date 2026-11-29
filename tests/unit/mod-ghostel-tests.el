@@ -75,8 +75,6 @@
     (should (equal (+ghostel--buffer-name) "*ghostel<main>*"))))
 
 (ert-deftest mod-ghostel/buffer-name-outside-project-uses-directory-name ()
-  ;; `doom-project-name' returns "-" outside a project, so the `or' fallback never fires.
-  :expected-result :failed
   (mgh--without-project dir
     (should (equal (+ghostel--buffer-name nil nil t)
                    (format "*ghostel:%s<main>*"
@@ -129,14 +127,17 @@
         (should (= 1 (length mgh--created)))))))
 
 (ert-deftest mod-ghostel/toggle-with-prefix-recreates-the-buffer ()
-  ;; `buffer-name' is read as a variable, so the prefix path signals void-variable.
-  :expected-result :failed
   (mgh--with-fake-ghostel
     (mgh--with-project root "myproj"
       (let* ((old (+ghostel/toggle))
-             (new (+ghostel/toggle '(4))))
-        (should (buffer-live-p new))
-        (should-not (eq old new))
-        (should-not (buffer-live-p old))))))
+             (old-win (get-buffer-window old)))
+        ;; Keep a second window so the old popup window can be deleted.
+        (select-window (split-window old-win))
+        (switch-to-buffer (get-buffer-create "*scratch*"))
+        (let ((new (+ghostel/toggle '(4))))
+          (should (buffer-live-p new))
+          (should-not (eq old new))
+          (should-not (buffer-live-p old))
+          (should-not (window-live-p old-win)))))))
 
 ;;; mod-ghostel-tests.el ends here

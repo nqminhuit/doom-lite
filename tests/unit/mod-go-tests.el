@@ -94,7 +94,6 @@ func TestDelta_sub(t *testing.T) {
 
 (ert-deftest mod-go/rerun-quotes-directory-with-spaces ()
   ;; The remembered command goes through a shell, so a spaced directory must be quoted.
-  :expected-result :failed
   (mgo--capturing
     (let ((default-directory "/my proj/"))
       (+go/test-all))
@@ -167,8 +166,6 @@ func TestDelta_sub(t *testing.T) {
     (should-not mgo--calls)))
 
 (ert-deftest mod-go/bench-single-in-non-file-buffer-is-user-error ()
-  ;; Other commands reject non-file buffers with a user-error; this one dies in string-match.
-  :expected-result :failed
   (mgo--capturing
     (with-temp-buffer
       (should-error (+go/bench-single) :type 'user-error))))
