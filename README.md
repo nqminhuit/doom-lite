@@ -121,6 +121,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 ## Tests
 
 - `tests/run.sh`: smoke-test guards and unit tests. CI runs exactly this on every pull request and push to `master`, on Emacs 31.1.
+- `COVERAGE=1 tests/run.sh`: the same run under undercover.el, merging line coverage into `.coverage/resultset.json`; needs undercover, dash and shut-up cloned under `$UNDERCOVER_DEPS`. Then `tests/coverage-report.py` prints the table. CI shows it in the run summary of the `coverage` job (informational, not a merge gate).
 - `tests/smoke.sh`: starts a daemon on the socket `doom-smoke` and checks startup, keybindings, and Java/Go modes. Local only: CI does not run it.
 
 Both need a linux-config checkout, located through `$DOOM_LITE_CONFIG` (default `/opt/minh/linux-config/configs/dotfiles/emacs/doom-lite`); locally the config tests fail when it is missing.

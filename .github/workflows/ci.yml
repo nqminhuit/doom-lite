@@ -70,3 +70,65 @@ jobs:
         run: |
           emacs --batch -Q -l tests/unit/keybinds-tests.el -l tests/unit/comment-tests.el \
                 --eval '(let ((s (ert-run-tests-batch (quote (not "keybinds/config-leader-spc-label"))))) (kill-emacs (if (and (zerop (ert-stats-completed-unexpected s)) (zerop (ert-stats-skipped s)) (= (ert-stats-total s) (ert-stats-completed-expected s))) 0 1)))'
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    # Informational for now: instrumentation must never block a merge.
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: purcell/setup-emacs@master
+        with:
+          version: '31.1'
+
+      - name: Install Evil at the pinned commits
+        # Same as the test job: keybinds and comment tests need Evil.
+        run: |
+          build=.local/packages/build-31.1
+          for pkg in evil goto-chg; do
+            block=$(grep -h -A3 "^(package! $pkg\$" modules/editor/evil/packages.el)
+            repo=$(sed -n 's/.*:repo "\([^"]*\)".*/\1/p' <<<"$block" | head -n1)
+            sha=$(sed -n 's/.*:pin "\([0-9a-f]*\)".*/\1/p' <<<"$block" | head -n1)
+            test -n "$repo" && test -n "$sha"
+            mkdir -p "$build/$pkg"
+            git -C "$build/$pkg" init -q
+            git -C "$build/$pkg" fetch -q --depth 1 "https://github.com/$repo" "$sha"
+            git -C "$build/$pkg" checkout -q FETCH_HEAD
+          done
+
+      - name: Install undercover and its dependencies
+        # Pinned by SHA like Evil: undercover 0.8.1, dash 2.20.0, shut-up 0.3.3.
+        run: |
+          deps="$RUNNER_TEMP/undercover-deps"
+          for spec in \
+            undercover-el/undercover.el@1d3587f1fad66a747688f36636b67b33b73447d3 \
+            magnars/dash.el@fcb5d831fc08a43f984242c7509870f30983c27c \
+            cask/shut-up@081d6b01e3ba0e60326558e545c4019219e046ce; do
+            repo=${spec%@*}
+            dir="$deps/${repo#*/}"
+            mkdir -p "$dir"
+            git -C "$dir" init -q
+            git -C "$dir" fetch -q --depth 1 "https://github.com/$repo" "${spec#*@}"
+            git -C "$dir" checkout -q FETCH_HEAD
+          done
+          echo "UNDERCOVER_DEPS=$deps" >> "$GITHUB_ENV"
+
+      - name: Unit tests with coverage
+        # Each test file runs in its own Emacs; coverage.el merges them into one report.
+        run: COVERAGE=1 tests/run.sh
+
+      - name: Coverage report
+        if: always()
+        run: |
+          tests/coverage-report.py | tee .coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: |
+            .coverage/resultset.json
+            .coverage/summary.md
