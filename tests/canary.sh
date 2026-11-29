@@ -60,7 +60,9 @@ git -C "$dir" clean -qfd -e .local >>"$LOG" 2>&1 || fail clean
 
 # Grammars are installed by hand (an interactive prompt), so smoke would fail on a fresh .local; copy them read-only from the live install.
 if [[ -d $LIVE/.local/etc/tree-sitter ]]; then
-  mkdir -p "$dir/.local/etc/tree-sitter" && cp -n "$LIVE"/.local/etc/tree-sitter/* "$dir/.local/etc/tree-sitter/" 2>/dev/null
+  mkdir -p "$dir/.local/etc/tree-sitter" && cp --update=none "$LIVE"/.local/etc/tree-sitter/* "$dir/.local/etc/tree-sitter/" 2>/dev/null
+else
+  echo "canary: warning: no grammars at $LIVE/.local/etc/tree-sitter to copy; smoke will likely fail on missing tree-sitter grammars" | tee -a "$LOG" >&2
 fi
 
 export EMACSDIR="$dir/" DOOMDIR="${CONFIG%/}/" DOOM_LITE_CONFIG="$CONFIG"

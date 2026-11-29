@@ -115,7 +115,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 
 `tests/canary.sh` is a daily dry run of a bump: in a scratch worktree (`$DOOM_CANARY_DIR`, default `~/worktrees/doom-lite/doom-lite-canary`, reset to `origin/master` each run) it runs `doom bump --canary` (in-tree pins only, nothing asked), then `doom sync`, `tests/smoke.sh` and `tests/run.sh`, and exits non-zero if any step fails (2 if it refused to run).
 
-It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) and a one-line `last-status` (`ok`, `no-updates` or `fail <step> <log>`) next to it for a notifier to read; it never commits or pushes, and leaves `~/.config/doom-lite`, this checkout and your config repo alone.
+It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) and a one-line `last-status` (`ok`, `no-updates` or `fail <step> <log>`) next to it for a notifier to read; it never commits or pushes, and leaves `~/.config/doom-lite`, this checkout and your config repo alone. The canary skips the exact-layout fixture test (`DOOM_LAYOUT_FIXTURE_SKIP=1`) since a bump can change package file lists; after a real bump regenerate it with `emacs --batch -Q -l tests/unit/packages-layout-tests.el -f pl-test-write-fixture`.
 
 ### doom rollback
 

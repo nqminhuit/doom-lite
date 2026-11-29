@@ -1186,7 +1186,7 @@ step is announced by a `doom-packages--canary-marker' line."
     (if canary
         (let ((doom (shell-quote-argument (expand-file-name "bin/doom" doom-emacs-dir)))
               (marker (lambda (step) (shell-quote-argument (format doom-packages--canary-marker step)))))
-          (format "echo %s && %s sync && echo %s && DOOM_LITE_CONFIG=%s %s && echo %s && %s"
+          (format "echo %s && %s sync && echo %s && DOOM_LITE_CONFIG=%s %s && echo %s && DOOM_LAYOUT_FIXTURE_SKIP=1 %s"
                   (funcall marker "sync") doom
                   (funcall marker "smoke")
                   (shell-quote-argument (directory-file-name doom-user-dir))

@@ -413,7 +413,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
     (let ((cmd (doom-packages-bump-shell-command nil t)))
       (should (string-match-p
                (concat "sync.*/opt/my\\\\ dir/emacs/bin/doom sync.*&& DOOM_LITE_CONFIG=/home/u/my\\\\ cfg "
-                       "/opt/my\\\\ dir/emacs/tests/smoke.sh.*&& /opt/my\\\\ dir/emacs/tests/run.sh\\'")
+                       "/opt/my\\\\ dir/emacs/tests/smoke.sh.*&& DOOM_LAYOUT_FIXTURE_SKIP=1 /opt/my\\\\ dir/emacs/tests/run.sh\\'")
                cmd))
       (should-not (string-match-p "push" cmd)))))
 

@@ -101,7 +101,12 @@
       (should (file-in-directory-p file lisp-directory))
       (should-not (file-in-directory-p file (pl-test--path ".local"))))))
 
+(defconst pl-test-skip-env "DOOM_LAYOUT_FIXTURE_SKIP"
+  "When set, skip the exact-layout test; the canary sets it because a bump legitimately changes file lists.")
+
 (ert-deftest pl-test-installed-layout-matches-fixture ()
+  (when (getenv pl-test-skip-env)
+    (ert-skip "fixture is frozen at the current pins; a bump may change package file lists"))
   (unless (pl-test--synced-p)
     (ert-skip (format "%s not synced; run EMACSDIR=<checkout>/ DOOMDIR=<config>/ bin/doom sync" pl-test-build-root)))
   (let ((want (plist-get (pl-test--read-fixture) :packages))
