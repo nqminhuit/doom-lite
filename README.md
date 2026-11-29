@@ -132,6 +132,6 @@ It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) and a on
 - `COVERAGE=1 tests/run.sh`: the same run under undercover.el, merging line coverage into `.coverage/resultset.json`; needs undercover, dash and shut-up cloned under `$UNDERCOVER_DEPS`. Then `tests/coverage-report.py` prints the table. CI shows it in the run summary of the `coverage` job (informational, not a merge gate).
 - `tests/smoke.sh`: starts a daemon on the socket `doom-smoke` and checks startup, keybindings, and Java/Go modes. Local only: CI does not run it. It needs a prior `EMACSDIR=$PWD/ DOOMDIR=$PWD/config/ bin/doom sync`.
 
-The tests that read the configuration use `config/` in this checkout; set `$DOOM_LITE_CONFIG` to point them (and `tests/smoke.sh` and `tests/canary.sh`) at another config directory. A missing config is always an error, on CI too.
+The tests that read the configuration use `config/` in this checkout; set `$DOOM_LITE_CONFIG` to point them (and `tests/smoke.sh` and `tests/canary.sh`) at another config directory; the canary defaults to the `config/` of its own worktree, so core and config come from the same ref. A missing config is always an error, on CI too.
 
 Licensed under the terms in `LICENSE`.

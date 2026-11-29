@@ -8,10 +8,9 @@ trap 'rm -rf "$TMP"' EXIT
 
 export HOME=$TMP/home GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
   GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
-mkdir -p "$HOME/.config/doom-lite" "$TMP/stubs" "$TMP/cfg"
-touch "$TMP/cfg/init.el"
-unset DOOM_CANARY_DIR DOOM_CANARY_REF XDG_STATE_HOME
-export DOOM_LITE_CONFIG=$TMP/cfg XDG_STATE_HOME=$TMP/state
+mkdir -p "$HOME/.config/doom-lite" "$TMP/stubs"
+unset DOOM_CANARY_DIR DOOM_CANARY_REF DOOM_LITE_CONFIG XDG_STATE_HOME
+export XDG_STATE_HOME=$TMP/state
 
 # shellcheck disable=SC2016  # the stub must expand its own variables
 printf '#!/bin/sh\n[ "$STUB_LIVE" = 1 ]\n' >"$TMP/stubs/emacsclient"
@@ -22,13 +21,15 @@ export PATH=$TMP/stubs:$PATH STUB_LIVE=0
 git init -q --bare -b master "$TMP/origin.git"
 src=$TMP/src
 git clone -q "$TMP/origin.git" "$src" 2>/dev/null
-mkdir -p "$src/bin" "$src/tests"
+mkdir -p "$src/bin" "$src/tests" "$src/config"
+touch "$src/config/init.el"
 cp "$ROOT/tests/canary.sh" "$src/tests/canary.sh"
 cat >"$src/bin/doom" <<'STUB'
 #!/bin/sh
 case "$STUB_DOOM" in
   ok) echo "2 of 9 repos have updates"; echo "## canary step: sync"; echo "## canary step: smoke"; echo "## canary step: tests" ;;
   none) echo "All pins are current" ;;
+  cfg) echo "$DOOMDIR" >"$STUB_OUT"; echo "All pins are current" ;;
   smoke) echo "1 of 9 repos have updates"; echo "## canary step: sync"; echo "## canary step: smoke"; exit 1 ;;
   bump) echo "Could not resolve everything"; exit 1 ;;
 esac
@@ -87,6 +88,8 @@ check "ok run" 0 "2 repos updated" STUB_DOOM=ok
 status_is "ok $today 2 updated"
 expect "worktree created" test -f "$dir/.git"
 expect "grammars are seeded from the live install" test -e "$dir/.local/etc/tree-sitter/libtree-sitter-go.so"
+check "default config run" 0 "no updates" STUB_DOOM=cfg STUB_OUT="$TMP/doomdir"
+expect "default config is the worktree's own" test "$(cat "$TMP/doomdir")" = "$dir/config/"
 mkdir -p "$dir/.local" && touch "$dir/.local/keep" "$dir/junk"
 check "no-updates run" 0 "no updates" STUB_DOOM=none
 status_is "no-updates $today"
@@ -96,7 +99,7 @@ check "smoke failure" 1 "FAILED at step smoke" STUB_DOOM=smoke
 status_is "fail $today smoke $state/$today.log"
 check "bump failure" 1 "FAILED at step bump" STUB_DOOM=bump
 status_is "fail $today bump $state/$today.log"
-expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 4
+expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 5
 
 for i in $(seq -w 1 35); do : >"$state/2020-01-$i.log"; done
 check "run after old logs" 0 "no updates" STUB_DOOM=none
