@@ -199,17 +199,44 @@
           (should (eq (window-buffer right) pinned))
           (should (eq (window-buffer win) buf)))))))
 
-(ert-deftest mod-magit/direction-noselect-keeps-the-selection-when-splitting ()
-  (mmt--keeping-windows
-    (mmt--with-buffers ((buf magit-revision-mode))
-      (let ((origin (selected-window))
-            (magit-display-buffer-noselect t)
-            (+magit-open-windows-in-direction 'right))
-        (+magit--display-buffer-in-direction buf nil)
-        (should (eq (selected-window) origin))
-        (should (get-buffer-window buf))))))
+;; Each path, with noselect on and off: the returned window shows the buffer, and noselect keeps the selection.
+(defmacro mmt--direction-case (name setup)
+  "Define tests NAME-noselect and NAME-select. SETUP gets (origin buf old) bound and returns the selected window to expect."
+  (declare (indent 1))
+  `(dolist (noselect '(t nil))
+     (ert-set-test
+      (intern (format "mod-magit/direction-returns-window-%s-%s" ',name (if noselect "noselect" "select")))
+      (make-ert-test
+       :name (intern (format "mod-magit/direction-returns-window-%s-%s" ',name (if noselect "noselect" "select")))
+       :body (lambda ()
+               (mmt--keeping-windows
+                 (mmt--with-buffers ((buf magit-revision-mode) (old fundamental-mode))
+                   (let* ((magit-display-buffer-noselect noselect)
+                          (+magit-open-windows-in-direction 'right)
+                          (origin (selected-window))
+                          (selected-before (funcall ,setup origin old))
+                          (win (+magit--display-buffer-in-direction buf nil)))
+                     (should (windowp win))
+                     (should (eq (window-buffer win) buf))
+                     (when noselect
+                       (should (eq (selected-window) selected-before)))))))))))
 
-(ert-deftest mod-magit/direction-noselect-still-shows-the-buffer-in-an-existing-window ()
+(mmt--direction-case existing
+  (lambda (origin old)
+    (set-window-buffer (split-window origin nil 'right) old)
+    origin))
+
+(mmt--direction-case opposite
+  (lambda (origin old)
+    (let ((right (split-window origin nil 'right)))
+      (select-window right)
+      (set-window-buffer origin old)
+      right)))
+
+(mmt--direction-case split
+  (lambda (origin _old) origin))
+
+(ert-deftest mod-magit/direction-noselect-reuse-records-the-window-for-quit ()
   (mmt--keeping-windows
     (mmt--with-buffers ((buf magit-revision-mode) (old fundamental-mode))
       (let* ((origin (selected-window))
@@ -218,21 +245,7 @@
              (+magit-open-windows-in-direction 'right))
         (set-window-buffer right old)
         (+magit--display-buffer-in-direction buf nil)
-        (should (eq (window-buffer right) buf))
-        (should (eq (selected-window) origin))))))
-
-(ert-deftest mod-magit/direction-noselect-shows-the-buffer-in-the-opposite-window ()
-  (mmt--keeping-windows
-    (mmt--with-buffers ((buf magit-revision-mode) (old fundamental-mode))
-      (let* ((left (selected-window))
-             (right (split-window left nil 'right))
-             (magit-display-buffer-noselect t)
-             (+magit-open-windows-in-direction 'right))
-        (select-window right)
-        (set-window-buffer left old)
-        (+magit--display-buffer-in-direction buf nil)
-        (should (eq (window-buffer left) buf))
-        (should (eq (selected-window) right))))))
+        (should (window-parameter right 'quit-restore))))))
 
 ;;; +magit--revertable-buffer-p
 
