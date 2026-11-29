@@ -7,7 +7,7 @@ set -uo pipefail
 
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 DIR=${DOOM_CANARY_DIR:-$HOME/worktrees/doom-lite/doom-lite-canary}
-CONFIG=${DOOM_LITE_CONFIG:-/opt/minh/linux-config/configs/dotfiles/emacs/doom-lite}
+CONFIG=${DOOM_LITE_CONFIG:-$SRC/config}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/doom-lite-canary
 LIVE=$HOME/.config/doom-lite
 SOCK=doom-smoke

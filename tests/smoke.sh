@@ -6,7 +6,7 @@ SOCK=doom-smoke
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 export EMACSDIR="$ROOT/"
 # Never inherit DOOMDIR: with upstream Doom active it would point at the wrong config.
-DOOMDIR=${DOOM_LITE_CONFIG:-/opt/minh/linux-config/configs/dotfiles/emacs/doom-lite}
+DOOMDIR=${DOOM_LITE_CONFIG:-$ROOT/config}
 export DOOMDIR="${DOOMDIR%/}/"
 unset DOOMLOCALDIR DOOMPROFILE
 echo "## DOOMDIR=$DOOMDIR"
