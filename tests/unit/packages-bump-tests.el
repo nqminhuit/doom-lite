@@ -375,6 +375,48 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (should (string-match-p "run git push" (pbt--output)))
       (should (equal (pbt--pushed-flags) '(nil))))))
 
+(ert-deftest pbt-canary-rewrites-only-in-tree-pins-without-committing ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")) (emacs (concat pbt--root "emacs/"))
+          (cfg (concat pbt--root "cfg/")) (prompted nil))
+      (pcase-let ((`(,a2 ,_c2) (pbt--two-repos)))
+        (pbt--prepare pbt--module-file)
+        (pbt--prepare pbt--user-file)
+        (let ((emacs-head (pbt--head emacs)) (cfg-head (pbt--head cfg))
+              (user-before (pbt--slurp pbt--user-file)))
+          (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (setq prompted t))))
+            (should (doom-packages-bump nil nil t)))
+          (should-not prompted)
+          (should (equal (pbt--pin 'a) a2))
+          (should (equal (pbt--pin 'c) pbt-old))
+          (should (equal (pbt--slurp pbt--user-file) user-before))
+          (should (string-match-p "skipped (pinned outside doom-lite): c" (pbt--output)))
+          (should (string-match-p "1 of 2 repos have updates" (pbt--output)))
+          (should (string-match-p "github.com/o/a/compare/" (pbt--output)))
+          (should (equal (pbt--head emacs) emacs-head))
+          (should (equal (pbt--head cfg) cfg-head))
+          (should (string-match-p (regexp-quote a2) (pbt--git emacs "diff")))
+          (should-not (doom-packages--rollback-read))
+          (should-not (file-exists-p (doom-packages--rollback-file))))))))
+
+(ert-deftest pbt-canary-with-only-outside-pins-is-current ()
+  (pbt--with-env
+    (pbt--commit "c")
+    (pbt--write pbt--user-file (pbt--decl 'c))
+    (pbt--prepare pbt--user-file)
+    (should-not (doom-packages-bump nil nil t))
+    (should (string-match-p "skipped (pinned outside doom-lite): c" (pbt--output)))
+    (should (string-match-p pbt-up-to-date (pbt--output)))))
+
+(ert-deftest pbt-canary-shell-command-orders-sync-smoke-tests ()
+  (let ((doom-emacs-dir "/opt/my dir/emacs/") (doom-user-dir "/home/u/my cfg/"))
+    (let ((cmd (doom-packages-bump-shell-command nil t)))
+      (should (string-match-p
+               (concat "sync.*/opt/my\\\\ dir/emacs/bin/doom sync.*&& DOOM_LITE_CONFIG=/home/u/my\\\\ cfg "
+                       "/opt/my\\\\ dir/emacs/tests/smoke.sh.*&& DOOM_LAYOUT_FIXTURE_SKIP=1 /opt/my\\\\ dir/emacs/tests/run.sh\\'")
+               cmd))
+      (should-not (string-match-p "push" cmd)))))
+
 (ert-deftest pbt-shell-command-orders-sync-smoke-push ()
   (let ((doom-emacs-dir "/opt/my dir/emacs/") (doom-user-dir "/home/u/my cfg/"))
     (let ((cmd (doom-packages-bump-shell-command)))

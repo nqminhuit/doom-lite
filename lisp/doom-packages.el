@@ -1104,17 +1104,33 @@ Returns non-nil if something was pushed; signals a `user-error' (after warning) 
       (file-relative-name file doom-emacs-dir)
     (abbreviate-file-name file)))
 
+(defun doom-packages--split-in-tree (updates)
+  "Split UPDATES into (IN-TREE . OUTSIDE): OUTSIDE ones touch a file outside `doom-emacs-dir'."
+  (cl-loop for up in updates
+           if (cl-every (lambda (f) (file-in-directory-p f doom-emacs-dir)) (plist-get up :files))
+           collect up into in
+           else collect up into out
+           finally return (cons in out)))
+
 ;;;###autoload
-(defun doom-packages-bump (&optional names yes?)
+(defun doom-packages-bump (&optional names yes? canary?)
   "Move the pins of NAMES (default: all installed packages) to upstream HEAD.
 Shows what would change and asks first, unless YES? is non-nil.
 Commits the pins it writes but does not push; see `doom-packages-push-bump'.
+With CANARY?, never ask, skip pins declared outside `doom-emacs-dir', and leave
+no commit or rollback record, only the rewritten pins in the working tree.
 Returns non-nil if it wrote pins. Does not sync."
   (doom-packages--require-git)
   (doom-initialize-packages)
   (pcase-let ((`(,updates ,total ,failed) (doom-packages--bump-plan names)))
     (pcase-dolist (`(,repo . ,msg) failed)
       (print! (warn "Could not resolve %s, skipping: %s") repo msg))
+    (when canary?
+      (pcase-let ((`(,in . ,out) (doom-packages--split-in-tree updates)))
+        (dolist (up out)
+          (print! (item "skipped (pinned outside doom-lite): %s")
+                  (mapconcat #'symbol-name (plist-get up :packages) ", ")))
+        (setq updates in)))
     (if (null updates)
         (progn (print! (success "All pins are current")) nil)
       (doom-packages--check-clean
@@ -1127,7 +1143,7 @@ Returns non-nil if it wrote pins. Does not sync."
                 (mapconcat #'doom-packages--short-path (plist-get up :files) ", "))
         (print-group! (print! "%s" (plist-get up :url))))
       (print! "%d of %d repos have updates" (length updates) total)
-      (when (or yes? (y-or-n-p (format! "  %s" "Bump them?")))
+      (when (or yes? canary? (y-or-n-p (format! "  %s" "Bump them?")))
         (let ((files (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
               (originals nil))
           (dolist (file files)
@@ -1137,28 +1153,46 @@ Returns non-nil if it wrote pins. Does not sync."
               (dolist (up updates)
                 (dolist (name (plist-get up :packages))
                   (doom-packages--rewrite-pin name (plist-get up :old) (plist-get up :new))))
-            (doom-packages--record-bump updates originals))
+            (unless canary? (doom-packages--record-bump updates originals)))
           (doom-initialize-packages t)
           (dolist (up updates)
             (dolist (name (plist-get up :packages))
               (unless (equal (downcase (or (doom-package-get name :pin) "")) (plist-get up :new))
                 (user-error "%s's :pin did not change to %s after rewriting; check its declaration"
                             name (plist-get up :new)))))
-          (let ((commits (doom-packages--commit-bump updates)))
-            (doom-packages--rollback-save
-             (list :type 'bump :time (format-time-string "%FT%T%z")
-                   :repos (doom-packages--record-repos updates)
-                   :commits commits))
-            (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
-                    (length updates) (doom-packages--describe-commits commits)))
-          (print! "Restart Emacs and test. If something broke: doom rollback.")
+          (if canary?
+              (print! (success "Canary: rewrote the pins of %d repos in the working tree, nothing committed")
+                      (length updates))
+            (let ((commits (doom-packages--commit-bump updates)))
+              (doom-packages--rollback-save
+               (list :type 'bump :time (format-time-string "%FT%T%z")
+                     :repos (doom-packages--record-repos updates)
+                     :commits commits))
+              (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
+                      (length updates) (doom-packages--describe-commits commits)))
+            (print! "Restart Emacs and test. If something broke: doom rollback."))
           t)))))
 
+(defconst doom-packages--canary-marker "## canary step: %s"
+  "Printed before each canary step; tests/canary.sh reads the last one to name a failure.")
+
 ;;;###autoload
-(defun doom-packages-bump-shell-command (&optional skip-smoke)
+(defun doom-packages-bump-shell-command (&optional skip-smoke canary)
   "The shell command to run after a bump: sync, smoke test, then push.
-With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1."
+With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1.
+With CANARY, run sync, smoke and the unit tests instead, never pushing; each
+step is announced by a `doom-packages--canary-marker' line."
   (let ((smoke (expand-file-name "tests/smoke.sh" doom-emacs-dir)))
+    (if canary
+        (let ((doom (shell-quote-argument (expand-file-name "bin/doom" doom-emacs-dir)))
+              (marker (lambda (step) (shell-quote-argument (format doom-packages--canary-marker step)))))
+          (format "echo %s && %s sync && echo %s && DOOM_LITE_CONFIG=%s %s && echo %s && DOOM_LAYOUT_FIXTURE_SKIP=1 %s"
+                  (funcall marker "sync") doom
+                  (funcall marker "smoke")
+                  (shell-quote-argument (directory-file-name doom-user-dir))
+                  (shell-quote-argument smoke)
+                  (funcall marker "tests")
+                  (shell-quote-argument (expand-file-name "tests/run.sh" doom-emacs-dir))))
     (format "doom sync && %sdoom bump --push-pending || { echo %s >&2; exit 1; }"
             (if skip-smoke
                 ""
@@ -1166,7 +1200,7 @@ With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1."
                       (shell-quote-argument (directory-file-name doom-user-dir))
                       (shell-quote-argument smoke)))
             (shell-quote-argument
-             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it, or run 'doom rollback'."))))
+             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it, or run 'doom rollback'.")))))
 
 ;;; ** Rollback
 
