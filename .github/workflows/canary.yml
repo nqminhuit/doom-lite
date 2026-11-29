@@ -91,6 +91,14 @@ jobs:
           XDG_STATE_HOME: ${{ env.STATE_DIR }}
         run: tests/canary.sh
 
+      - name: TEMP debug
+        if: always()
+        run: |
+          export EMACSDIR="$CANARY_DIR/" DOOMDIR="$CANARY_DIR/config/"
+          emacs --version
+          emacs --debug-init --init-directory "$EMACSDIR" --batch --eval '(message "booted")' 2>&1 | head -80
+          ls "$GRAMMARS_DIR"
+
       - name: Summary
         if: always()
         run: |
