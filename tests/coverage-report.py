@@ -7,12 +7,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORT = ROOT / ".coverage" / "resultset.json"
-MODULE_DEPTH = 3  # modules/<category>/<module>
+MODULE_DEPTH = {"modules": 3, "config": 4}  # modules/<category>/<module>, config/modules/<category>/<module>
 
 
 def sources():
     # Must match the file selection in coverage.el.
-    for top in ("lisp", "modules"):
+    for top in ("lisp", "modules", "config"):
         for f in sorted((ROOT / top).rglob("*.el")):
             if f.name != "packages.el":
                 yield f
@@ -20,7 +20,7 @@ def sources():
 
 def group(f):
     parts = f.relative_to(ROOT).parts[:-1]
-    return "/".join(parts[:MODULE_DEPTH] if parts[0] == "modules" else parts) + "/"
+    return "/".join(parts[:MODULE_DEPTH[parts[0]]] if parts[0] in MODULE_DEPTH else parts) + "/"
 
 
 def main():

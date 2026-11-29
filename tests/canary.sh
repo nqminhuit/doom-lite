@@ -7,7 +7,7 @@ set -uo pipefail
 
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 DIR=${DOOM_CANARY_DIR:-$HOME/worktrees/doom-lite/doom-lite-canary}
-CONFIG=${DOOM_LITE_CONFIG:-/opt/minh/linux-config/configs/dotfiles/emacs/doom-lite}
+CONFIG=${DOOM_LITE_CONFIG:-} # default: the worktree's own config/, so core and config come from the same ref
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/doom-lite-canary
 LIVE=$HOME/.config/doom-lite
 SOCK=doom-smoke
@@ -28,7 +28,7 @@ real() { realpath -m -- "$1"; }
 dir=$(real "$DIR")
 [[ $dir != "$(real "$SRC")" ]] || refuse "$DIR is the source checkout"
 [[ $dir != "$(real "$LIVE")" ]] || refuse "$DIR is the live install $LIVE"
-[[ -f ${CONFIG%/}/init.el ]] || refuse "no init.el in $CONFIG (set DOOM_LITE_CONFIG)"
+[[ -z $CONFIG || -f ${CONFIG%/}/init.el ]] || refuse "no init.el in $CONFIG (set DOOM_LITE_CONFIG)"
 if emacsclient -s "$SOCK" --eval t >/dev/null 2>&1; then refuse "daemon $SOCK already live"; fi
 
 if [[ -e $dir ]]; then
@@ -57,6 +57,8 @@ fail() { finish "fail $TODAY $1 $LOG" 1 "FAILED at step $1 (log: $LOG)"; }
 git -C "$dir" fetch -q origin >>"$LOG" 2>&1 || fail fetch
 git -C "$dir" reset -q --hard "$REF" >>"$LOG" 2>&1 || fail reset
 git -C "$dir" clean -qfd -e .local >>"$LOG" 2>&1 || fail clean
+CONFIG=${CONFIG:-$dir/config}
+[[ -f $CONFIG/init.el ]] || refuse "no init.el in $CONFIG (set DOOM_LITE_CONFIG)"
 
 # Grammars are installed by hand (an interactive prompt), so smoke would fail on a fresh .local; copy them read-only from the live install.
 if [[ -d $LIVE/.local/etc/tree-sitter ]]; then

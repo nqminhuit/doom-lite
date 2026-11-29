@@ -58,3 +58,24 @@
   (java-tests--with-dirs
    (should (equal (java-tests--data-dir (jdtls-command-contact nil (cons 'transient other)))
                   (java-tests--expected cache other)))))
+
+(ert-deftest java-init-options/format-style-is-passed-only-when-the-file-exists ()
+  (let ((file (make-temp-file "format" nil ".xml")))
+    (unwind-protect
+        (let ((+java/format-style-file file))
+          (should (equal (plist-get (+java--format-options) :settings)
+                         `(:url ,(concat "file://" file) :profile "GoogleStyleCustom")))
+          (let ((+java/format-style-file "/nonexistent/style.xml"))
+            (should (equal (+java--format-options) '(:enabled t)))))
+      (delete-file file))))
+
+(ert-deftest java-init-options/debug-bundle-is-omitted-when-the-jar-is-missing ()
+  (let ((+java/debug-plugin-jar "/nonexistent/debug.jar"))
+    (should (equal (plist-get (jdtls-initialization-options) :bundles) []))))
+
+(ert-deftest java-init-options/debug-bundle-is-passed-when-the-jar-exists ()
+  (let* ((jar (make-temp-file "debug" nil ".jar"))
+         (+java/debug-plugin-jar jar))
+    (unwind-protect
+        (should (equal (plist-get (jdtls-initialization-options) :bundles) (vector jar)))
+      (delete-file jar))))

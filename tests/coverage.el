@@ -14,7 +14,7 @@
 (require 'undercover)
 
 (defconst coverage--files
-  (cl-loop for dir in '("lisp" "modules")
+  (cl-loop for dir in '("lisp" "modules" "config")
            append (directory-files-recursively
                    (expand-file-name dir coverage--root) "\\.el\\'")
            into all

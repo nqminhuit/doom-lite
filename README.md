@@ -6,14 +6,13 @@ A personal hard fork of Doom Emacs for Emacs 31. Only the modules I use are vend
 
 - Emacs 31.
 - Git and internet access to download packages.
-- A linux-config checkout containing `configs/dotfiles/emacs/doom-lite/`. The examples below assume it lives at `/opt/minh/linux-config`.
 - External tools required by your enabled modules. Run `doom doctor` after installation to check for missing dependencies; `ripgrep` and `fd` are recommended for searching.
 
-The core lives in this repository; the personal configuration lives in linux-config, not here. Only the vendored modules under `modules/` are available.
+The core and the personal configuration both live in this repository: the configuration (`$DOOMDIR`) is `config/`, and its own modules are under `config/modules/minh/`. Only the vendored modules under `modules/` are available to it. `config/custom.el`, where Emacs stores customizations, is local to your machine and untracked.
 
 ## Install as your default Emacs
 
-Use the installer in linux-config:
+Use the installer in linux-config (its `lazarus.sh doom` is being updated separately to point at `config/` as described below):
 
 ```bash
 cd /opt/minh/linux-config
@@ -29,7 +28,7 @@ The installer places Doom Lite in `~/.config/doom-lite`. Selecting it points the
 
 ```text
 ~/.config/emacs -> ~/.config/doom-lite
-~/.config/doom  -> /opt/minh/linux-config/configs/dotfiles/emacs/doom-lite
+~/.config/doom  -> ~/.config/doom-lite/config
 ```
 
 Switching stops the running `eterm` Emacs daemon, if present; it does not restart it. Save your work first. If the switch refuses because an existing configuration path is a real directory rather than a symlink, back it up and move it aside before retrying.
@@ -50,29 +49,32 @@ cd /opt/minh/linux-config
 
 ## Run a checkout without changing your default
 
-Use explicit paths to try this repository or a worktree without switching `~/.config/emacs` or `~/.config/doom`:
+Use explicit paths to try this repository or a worktree without switching `~/.config/emacs` or `~/.config/doom`; the configuration is the `config/` directory of the checkout:
 
 ```bash
 git clone https://github.com/nqminhuit/doom-lite.git /opt/minh/doom-lite
 cd /opt/minh/doom-lite
 
 export EMACSDIR="$PWD/"
-export DOOMDIR="/opt/minh/linux-config/configs/dotfiles/emacs/doom-lite/"
+export DOOMDIR="$PWD/config/"
 
 bin/doom sync --env
 bin/doom doctor
 emacs --init-directory "$EMACSDIR"
 ```
 
-Skip the clone if you already have a checkout, and adjust both paths as needed. Keep the exported variables set when running Doom commands or launching this checkout. This uses the existing linux-config configuration; edits to that configuration are shared with any other installation using it.
+Skip the clone if you already have a checkout, and adjust the path as needed. Keep the exported variables set when running Doom commands or launching this checkout. Each checkout has its own `config/`, so edits are not shared with other installations.
 
 ## Configure
 
-Edit the files in your configuration directory (`~/.config/doom/` for the active installation, or `$DOOMDIR` when using explicit paths):
+Edit the files in `config/` (reached as `~/.config/doom/` for the active installation, or as `$DOOMDIR` when using explicit paths):
 
 - `init.el`: enable or disable modules.
 - `config.el`: settings and keybindings.
 - `packages.el`: additional packages.
+- `modules/minh/`: the personal modules.
+
+Some settings point at files that live outside this repository (the eclipse formatter profile and fd ignore file in linux-config, jars under `~/.m2`, the local ecoin/gemit servers and `~/.llama-key`). Each is optional: when the file or server is absent the option is skipped, or the command fails with a message naming the missing file.
 
 After changing module declarations or package declarations, run `doom sync` using the matching installation and restart Emacs:
 
@@ -94,7 +96,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 | `doom bump [PACKAGE...]` | Moves package pins to their upstream head, commits, syncs, runs the smoke test, then pushes. |
 | `doom rollback` | Undoes whichever of the two ran last, then syncs. |
 
-`doom bump` and `doom rollback` show what they will change and ask first; `-!` skips the question (needed when there is no terminal to answer it, e.g. from a script). Restart Emacs after anything that synced. Configuration updates are managed separately in linux-config.
+`doom bump` and `doom rollback` show what they will change and ask first; `-!` skips the question (needed when there is no terminal to answer it, e.g. from a script). Restart Emacs after anything that synced. The configuration is part of this repository, so `doom up` updates it too.
 
 ### doom up
 
@@ -105,7 +107,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 ### doom bump
 
 - Checks each pinned package's upstream (the recipe's `:branch`, if set) and lists the repos that moved, with a compare link each. Pass package names to check only those; packages sharing a repo move together.
-- On `y` it rewrites the `:pin`s, commits only those `packages.el` files (one commit per repo), then runs `doom sync` and `tests/smoke.sh` and pushes doom-lite only if both pass; otherwise the bump stays a local commit (fix it or `doom rollback`). `--no-smoke` skips the smoke test; `--push-pending` just pushes the last bump's commit. Pins in `$DOOMDIR` are committed in that repo but never pushed.
+- On `y` it rewrites the `:pin`s, commits only those `packages.el` files (one commit per repo), then runs `doom sync` and `tests/smoke.sh` and pushes doom-lite only if both pass; otherwise the bump stays a local commit (fix it or `doom rollback`). `--no-smoke` skips the smoke test; `--push-pending` just pushes the last bump's commit. Pins in `config/packages.el` are part of this repository, so they are committed and pushed with the rest.
 - With every pin current it prints `All pins are current` and stops, without syncing.
 - Refuses if a `packages.el` it would edit has uncommitted changes.
 - Pushing needs write access to the remote (the installed checkout uses SSH). If the push fails it warns and keeps the commit local; push it yourself later or rerun `doom bump --push-pending`.
@@ -115,7 +117,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 
 `tests/canary.sh` is a daily dry run of a bump: in a scratch worktree (`$DOOM_CANARY_DIR`, default `~/worktrees/doom-lite/doom-lite-canary`, reset to `origin/master` each run) it runs `doom bump --canary` (in-tree pins only, nothing asked), then `doom sync`, `tests/smoke.sh` and `tests/run.sh`, and exits non-zero if any step fails (2 if it refused to run).
 
-It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) and a one-line `last-status` (`ok`, `no-updates` or `fail <step> <log>`) next to it for a notifier to read; it never commits or pushes, and leaves `~/.config/doom-lite`, this checkout and your config repo alone. The canary skips the exact-layout fixture test (`DOOM_LAYOUT_FIXTURE_SKIP=1`) since a bump can change package file lists; after a real bump regenerate it with `emacs --batch -Q -l tests/unit/packages-layout-tests.el -f pl-test-write-fixture`.
+It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) and a one-line `last-status` (`ok`, `no-updates` or `fail <step> <log>`) next to it for a notifier to read; it never commits or pushes, and leaves `~/.config/doom-lite` and this checkout alone. The canary skips the exact-layout fixture test (`DOOM_LAYOUT_FIXTURE_SKIP=1`) since a bump can change package file lists; after a real bump regenerate it with `emacs --batch -Q -l tests/unit/packages-layout-tests.el -f pl-test-write-fixture`.
 
 ### doom rollback
 
@@ -128,10 +130,8 @@ It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) and a on
 
 - `tests/run.sh`: smoke-test guards and unit tests. CI runs exactly this on every pull request and push to `master`, on Emacs 31.1.
 - `COVERAGE=1 tests/run.sh`: the same run under undercover.el, merging line coverage into `.coverage/resultset.json`; needs undercover, dash and shut-up cloned under `$UNDERCOVER_DEPS`. Then `tests/coverage-report.py` prints the table. CI shows it in the run summary of the `coverage` job (informational, not a merge gate).
-- `tests/smoke.sh`: starts a daemon on the socket `doom-smoke` and checks startup, keybindings, and Java/Go modes. Local only: CI does not run it.
+- `tests/smoke.sh`: starts a daemon on the socket `doom-smoke` and checks startup, keybindings, and Java/Go modes. Local only: CI does not run it. It needs a prior `EMACSDIR=$PWD/ DOOMDIR=$PWD/config/ bin/doom sync`.
 
-Both need a linux-config checkout, located through `$DOOM_LITE_CONFIG` (default `/opt/minh/linux-config/configs/dotfiles/emacs/doom-lite`); locally the config tests fail when it is missing.
-
-CI has no such checkout, so with `CI` set the tests that read it skip instead of failing. They only run on your machine.
+The tests that read the configuration use `config/` in this checkout; set `$DOOM_LITE_CONFIG` to point them (and `tests/smoke.sh` and `tests/canary.sh`) at another config directory; the canary defaults to the `config/` of its own worktree, so core and config come from the same ref. A missing config is always an error, on CI too.
 
 Licensed under the terms in `LICENSE`.

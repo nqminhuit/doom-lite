@@ -49,9 +49,6 @@ jobs:
           if ! command -v git >/dev/null 2>&1; then
             echo "::warning::git not found; project and workspace tests will skip"
           fi
-          # The config tests read the user's private config, which CI cannot
-          # check out, so they skip here and only run on a local machine.
-          echo "::warning::No Doom config on CI; tests that read it skip (local-only)"
           # Evil is cloned by the next step; a missing dir means that failed.
           for p in evil goto-chg; do
             if [ ! -d ".local/packages/build-31.1/$p" ]; then
@@ -66,10 +63,9 @@ jobs:
       - name: Evil integration tests
         # skip-unless makes an absent Evil look like success, so require every
         # keybinds and comment test to run and pass rather than trusting a green tick.
-        # The one test excluded reads the private config and skips on CI.
         run: |
           emacs --batch -Q -l tests/unit/keybinds-tests.el -l tests/unit/comment-tests.el \
-                --eval '(let ((s (ert-run-tests-batch (quote (not "keybinds/config-leader-spc-label"))))) (kill-emacs (if (and (zerop (ert-stats-completed-unexpected s)) (zerop (ert-stats-skipped s)) (= (ert-stats-total s) (ert-stats-completed-expected s))) 0 1)))'
+                --eval '(let ((s (ert-run-tests-batch t))) (kill-emacs (if (and (zerop (ert-stats-completed-unexpected s)) (zerop (ert-stats-skipped s)) (= (ert-stats-total s) (ert-stats-completed-expected s))) 0 1)))'
 
   coverage:
     name: Coverage
