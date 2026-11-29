@@ -120,9 +120,11 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 
 ## Tests
 
-- `tests/run.sh`: smoke-test guards and unit tests.
-- `tests/smoke.sh`: starts a daemon on the socket `doom-smoke` and checks startup, keybindings, and Java/Go modes.
+- `tests/run.sh`: smoke-test guards and unit tests. CI runs exactly this on every pull request and push to `master`, on Emacs 31.1.
+- `tests/smoke.sh`: starts a daemon on the socket `doom-smoke` and checks startup, keybindings, and Java/Go modes. Local only: CI does not run it.
 
-Both need a linux-config checkout, located through `$DOOM_LITE_CONFIG` (default `/opt/minh/linux-config/configs/dotfiles/emacs/doom-lite`); the config tests fail when it is missing.
+Both need a linux-config checkout, located through `$DOOM_LITE_CONFIG` (default `/opt/minh/linux-config/configs/dotfiles/emacs/doom-lite`); locally the config tests fail when it is missing.
+
+CI has no such checkout, so with `CI` set the tests that read it skip instead of failing. They only run on your machine.
 
 Licensed under the terms in `LICENSE`.

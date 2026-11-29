@@ -7,7 +7,7 @@
 (require 'eglot)
 
 (load (expand-file-name "../config-dir.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
-(load (expand-file-name "modules/minh/java/config.el" (tcd-config-dir)) nil t)
+(tcd-load "modules/minh/java/config.el")
 
 (defun java-tests--data-dir (contact)
   (cadr (member "-data" contact)))
@@ -17,7 +17,8 @@
 
 (defmacro java-tests--with-dirs (&rest body)
   "Run BODY with `dir', `other' and `cache' temp dirs, outside any VCS."
-  `(let* ((dir (file-name-as-directory (make-temp-file "java-tests-dir" t)))
+  `(let* ((_ (tcd-config-dir))
+          (dir (file-name-as-directory (make-temp-file "java-tests-dir" t)))
           (other (file-name-as-directory (make-temp-file "java-tests-other" t)))
           (cache (file-name-as-directory (make-temp-file "java-tests-cache" t)))
           (default-directory dir)

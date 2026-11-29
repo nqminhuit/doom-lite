@@ -26,7 +26,10 @@
 
 (defun pl-test--build-root () (pl-test--path pl-test-build-root))
 
-(defun pl-test--synced-p () (file-directory-p (pl-test--build-root)))
+;; The init file marks a real sync: CI clones a few packages into the build dir without one.
+(defun pl-test--synced-p ()
+  (and (file-directory-p (pl-test--build-root))
+       (file-exists-p (pl-test--path ".local/etc/@/init.31.1.el"))))
 
 (defun pl-test--package-names ()
   "Installed package names: every build dir."
