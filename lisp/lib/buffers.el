@@ -167,8 +167,8 @@ See `doom-real-buffer-p' for details on what that means."
                    nconc (mapcar #'window-buffer it)))))
     (if buffer-list
         (cl-loop for buf in buffers
-                 unless (memq buf buffer-list)
-                 collect buffers)
+                 if (memq buf buffer-list)
+                 collect buf)
       buffers)))
 
 ;;;###autoload

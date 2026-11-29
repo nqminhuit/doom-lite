@@ -238,8 +238,6 @@ A spec is VAR or (VAR NAME)."
       (should (memq a (doom-visible-buffers nil t))))))
 
 (ert-deftest lbt/visible-buffers-filtered-by-buffer-list ()
-  ;; Expected: only visible buffers that are in BUFFER-LIST; the loop collects the whole list.
-  :expected-result :failed
   (lbt--with-buffers (a b)
     (save-window-excursion
       (switch-to-buffer a)

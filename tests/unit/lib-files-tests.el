@@ -140,12 +140,20 @@
     (should (equal (lft--rel (doom-files-in lft--dir :match "deep\\.txt\\'"))
                    '("a/b/deep.txt")))))
 
-;; The default MATCH is unanchored, so the directory part of the path satisfies it.
 (ert-deftest lft-files-in-default-match-skips-dotfiles ()
-  :expected-result :failed
   (lft--with-dir
     (lft--touch "shown.txt") (lft--touch ".hidden")
     (should (equal (lft--rel (doom-files-in lft--dir)) '("shown.txt")))))
+
+(ert-deftest lft-files-in-default-match-skips-underscore-files ()
+  (lft--with-dir
+    (lft--touch "shown.txt") (lft--touch "_private")
+    (should (equal (lft--rel (doom-files-in lft--dir)) '("shown.txt")))))
+
+(ert-deftest lft-files-in-default-match-keeps-one-char-names ()
+  (lft--with-dir
+    (lft--touch "x")
+    (should (equal (lft--rel (doom-files-in lft--dir)) '("x")))))
 
 (ert-deftest lft-files-in-filter-excludes-entries ()
   (lft--with-dir
@@ -350,7 +358,6 @@
        (should-error (doom-file-size f))))))
 
 (ert-deftest lft-file-size-follows-symlinks ()
-  :expected-result :failed ; `file-attributes' of a symlink reports the link's own length
   (lft--with-dir
     (lft--touch "real" "123")
     (make-symbolic-link (lft--p "real") (lft--p "link"))
@@ -488,7 +495,6 @@
       (should (equal (doom-file-read f) "line\n(a \"b\")42")))))
 
 (ert-deftest lft-write-each-string-in-list-ends-with-newline ()
-  :expected-result :failed ; the verbatim check peeks at `cadr', so "a" and "b" are glued together
   (lft--with-dir
     (let ((f (lft--p "w")))
       (doom-file-write f '("a" "b" "c"))

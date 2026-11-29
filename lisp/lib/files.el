@@ -85,7 +85,7 @@ If the glob ends in a slash, only returns matching directories."
            (relative-to (unless full default-directory))
            (depth 99999)
            (mindepth 0)
-           (match "/[^._][^/]+"))
+           (match "/[^._][^/]*\\'"))
   "Return a list of files/directories in PATHS (one string or a list of them).
 
 FILTER is a function or symbol that takes one argument (the path). If it returns
@@ -191,7 +191,7 @@ single file or nested compound statement of `and' and `or' statements."
     (unless (file-readable-p file)
       (error "File %S is unreadable; can't acquire its filesize"
              file))
-    (nth 7 (file-attributes file))))
+    (file-attribute-size (file-attributes (file-truename file)))))
 
 ;;;###autoload
 (defun doom-directory-size (dir)
@@ -302,9 +302,10 @@ If BEG and/or END are integers, only that region will be read from FILE."
           (printfn  #'prin1))
   "Write CONTENTS (a string or list of forms) to FILE (a string path).
 
-If CONTENTS is list of forms. Any literal strings in the list are inserted
-verbatim, as text followed by a newline, with `insert'. Sexps are inserted with
-`prin1'. BY is the function to use to emit
+If CONTENTS is a list, each string in it is inserted with INSERTFN (default
+`insert') as-is if it already ends in a newline, otherwise followed by one.
+Buffers are inserted whole, and any other item is printed with PRINTFN (default
+`prin1'), with no separator.
 
 MODE dictates the permissions of created file and directories. MODE is either an
 integer or a cons cell whose car is the mode for files and cdr the mode for
@@ -324,8 +325,7 @@ ends. Set either APPEND or PREPEND to `noerror' to silently ignore read errors."
       (while (setq datum (pop contents))
         (cond ((stringp datum)
                (funcall
-                insertfn (if (or (string-suffix-p "\n" datum)
-                                 (stringp (cadr contents)))
+                insertfn (if (string-suffix-p "\n" datum)
                              datum
                            (concat datum "\n"))))
               ((bufferp datum)
