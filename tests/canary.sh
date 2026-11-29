@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Daily canary: bumps pins in a scratch worktree and runs sync, smoke and unit tests there.
-# Never commits or pushes, and never touches ~/.config/doom-lite, this checkout or the config repo.
+# DOOM_CANARY_REF (default origin/master) picks the ref to test. Never commits or pushes, and never touches ~/.config/doom-lite, this checkout or the config repo.
 # Exit: 0 ok or nothing to bump, 1 a step failed, 2 refused to run.
 set -uo pipefail
 
@@ -38,7 +38,7 @@ if [[ -e $dir ]]; then
 else
   mkdir -p "$(dirname "$dir")"
   git -C "$SRC" fetch -q origin || refuse "git fetch failed in $SRC"
-  git -C "$SRC" worktree add -q --detach "$dir" $REF || refuse "cannot create worktree $dir"
+  git -C "$SRC" worktree add -q --detach "$dir" "$REF" || refuse "cannot create worktree $dir"
 fi
 
 write_status() { echo "$1" >"$STATUS.tmp" && mv "$STATUS.tmp" "$STATUS"; }
@@ -54,7 +54,7 @@ fail() { finish "fail $TODAY $1 $LOG" 1 "FAILED at step $1 (log: $LOG)"; }
 
 { echo "=== canary $(date -Is) in $dir"; } >>"$LOG"
 git -C "$dir" fetch -q origin >>"$LOG" 2>&1 || fail fetch
-git -C "$dir" reset -q --hard $REF >>"$LOG" 2>&1 || fail reset
+git -C "$dir" reset -q --hard "$REF" >>"$LOG" 2>&1 || fail reset
 git -C "$dir" clean -qfd -e .local >>"$LOG" 2>&1 || fail clean
 
 export EMACSDIR="$dir/" DOOMDIR="${CONFIG%/}/" DOOM_LITE_CONFIG="$CONFIG"
