@@ -28,7 +28,8 @@ cat >"$src/bin/doom" <<'STUB'
 #!/bin/sh
 case "$STUB_DOOM" in
   ok) echo "2 of 9 repos have updates"; echo "## canary step: sync"; echo "## canary step: smoke"; echo "## canary step: tests" ;;
-  none) echo "All pins are current" ;;
+  none) echo "All pins are current"; echo "## canary step: sync"; echo "## canary step: smoke"; echo "## canary step: tests" ;;
+  nonesmoke) echo "All pins are current"; echo "## canary step: sync"; echo "## canary step: smoke"; exit 1 ;;
   cfg) echo "$DOOMDIR" >"$STUB_OUT"; echo "All pins are current" ;;
   smoke) echo "1 of 9 repos have updates"; echo "## canary step: sync"; echo "## canary step: smoke"; exit 1 ;;
   bump) echo "Could not resolve everything"; exit 1 ;;
@@ -88,6 +89,9 @@ check "ok run" 0 "2 repos updated" STUB_DOOM=ok
 status_is "ok $today 2 updated"
 expect "worktree created" test -f "$dir/.git"
 expect "grammars are seeded from the live install" test -e "$dir/.local/etc/tree-sitter/libtree-sitter-go.so"
+mkdir "$TMP/grammars" && touch "$TMP/grammars/libtree-sitter-java.so"
+check "grammars dir run" 0 "no updates" STUB_DOOM=none DOOM_CANARY_GRAMMARS="$TMP/grammars"
+expect "grammars are copied from DOOM_CANARY_GRAMMARS" test -e "$dir/.local/etc/tree-sitter/libtree-sitter-java.so"
 check "default config run" 0 "no updates" STUB_DOOM=cfg STUB_OUT="$TMP/doomdir"
 expect "default config is the worktree's own" test "$(cat "$TMP/doomdir")" = "$dir/config/"
 mkdir -p "$dir/.local" && touch "$dir/.local/keep" "$dir/junk"
@@ -97,9 +101,11 @@ expect "reset keeps .local" test -e "$dir/.local/keep"
 expect "reset drops untracked files" test ! -e "$dir/junk"
 check "smoke failure" 1 "FAILED at step smoke" STUB_DOOM=smoke
 status_is "fail $today smoke $state/$today.log"
+check "no-updates smoke failure" 1 "FAILED at step smoke" STUB_DOOM=nonesmoke
+status_is "fail $today smoke $state/$today.log"
 check "bump failure" 1 "FAILED at step bump" STUB_DOOM=bump
 status_is "fail $today bump $state/$today.log"
-expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 5
+expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 7
 
 for i in $(seq -w 1 35); do : >"$state/2020-01-$i.log"; done
 check "run after old logs" 0 "no updates" STUB_DOOM=none

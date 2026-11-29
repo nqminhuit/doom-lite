@@ -397,6 +397,17 @@
 (provide 'packages-backend-tests)
 ;;; packages-backend-tests.el ends here
 
+(ert-deftest pb-test-autoloaded-macro-forms-become-stubs-on-a-cold-load-path ()
+  "The build dir is not on the `load-path' on a cold sync, yet an autoloaded transient prefix must still become a stub."
+  (let ((dir (doom-packages--build-dir 'pbm)))
+    (make-directory dir t)
+    (write-region ";;; pbm.el -*- lexical-binding: t; -*-\n(require 'transient)\n\n;;;###autoload\n(transient-define-prefix pbm-hello () [(\"a\" \"A\" ignore)])\n"
+                  nil (expand-file-name "pbm.el" dir))
+    (doom-packages--generate-autoloads 'pbm)
+    (with-temp-buffer
+      (insert-file-contents (doom-packages--autoloads-file 'pbm))
+      (should (search-forward "(autoload 'pbm-hello" nil t)))))
+
 (ert-deftest pb-test-straight-migration-removes-only-old-trees ()
   (let* ((doom-local-dir (file-name-as-directory (make-temp-file "pb-local" t)))
          (old '("straight/" "elpa/"))

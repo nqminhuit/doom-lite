@@ -1,0 +1,115 @@
+name: Canary
+
+# Dry-runs `doom bump` and the full test suite on GitHub, so a breaking upstream
+# change is reported before `doom bump` is run locally. Never commits or pushes.
+# A failed scheduled run emails the user who last edited the cron line below.
+
+on:
+  schedule:
+    # 01:00 UTC = 08:00 Asia/Ho_Chi_Minh.
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Ref to test (as canary.sh sees it, e.g. origin/some-branch)'
+        default: origin/master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+env:
+  EMACS_VERSION: '31.1'
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Pick scratch directories
+        # Outside the checkout so canary.sh's `git clean` and the worktree never see them.
+        run: |
+          {
+            echo "CANARY_DIR=$RUNNER_TEMP/canary"
+            echo "GRAMMARS_DIR=$RUNNER_TEMP/grammars"
+            echo "STATE_DIR=$RUNNER_TEMP/state"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          # canary.sh adds a worktree of this checkout, so it needs every ref.
+          fetch-depth: 0
+
+      - uses: purcell/setup-emacs@master
+        with:
+          version: ${{ env.EMACS_VERSION }}
+
+      - name: Install tools
+        # fd and ripgrep are what the config searches with; Ubuntu names fd fdfind.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq fd-find ripgrep
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$(command -v fdfind)" "$HOME/.local/bin/fd"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Create the canary worktree
+        # Made here (not by canary.sh) so the package cache can be restored into it first.
+        env:
+          REF: ${{ inputs.ref || 'origin/master' }}
+        run: git worktree add --detach "$CANARY_DIR" "$REF"
+
+      - name: Restore package cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CANARY_DIR }}/.local/packages
+          key: canary-pkgs-${{ env.EMACS_VERSION }}-${{ hashFiles('modules/**/packages.el', 'config/packages.el') }}
+          restore-keys: canary-pkgs-${{ env.EMACS_VERSION }}-
+
+      - name: Restore grammar cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.GRAMMARS_DIR }}
+          key: canary-grammars-${{ env.EMACS_VERSION }}-${{ hashFiles('modules/tools/tree-sitter/config.el', 'tests/install-grammars.el') }}
+
+      - name: Install tree-sitter grammars
+        # At the pins in modules/tools/tree-sitter/config.el; a no-op on a cache hit.
+        run: emacs --batch -Q -l tests/install-grammars.el --eval "(ig-install \"$GRAMMARS_DIR\")"
+
+      - name: Canary
+        id: canary
+        env:
+          DOOM_CANARY_REF: ${{ inputs.ref || 'origin/master' }}
+          DOOM_CANARY_DIR: ${{ env.CANARY_DIR }}
+          DOOM_CANARY_GRAMMARS: ${{ env.GRAMMARS_DIR }}
+          XDG_STATE_HOME: ${{ env.STATE_DIR }}
+        run: tests/canary.sh
+
+      - name: Summary
+        if: always()
+        run: |
+          state="$STATE_DIR/doom-lite-canary"
+          {
+            echo "## Canary"
+            echo '```'
+            cat "$state/last-status" 2>/dev/null || echo "no status written"
+            echo '```'
+            echo "Pin changes (old -> new):"
+            echo '```'
+            grep -h -E '^- .+: [0-9a-f]+ -> [0-9a-f]+ \(' "$state"/*.log 2>/dev/null || echo "none"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::group::canary log"
+          cat "$state"/*.log 2>/dev/null || true
+          echo "::endgroup::"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canary-log
+          path: ${{ env.STATE_DIR }}/doom-lite-canary/
+          if-no-files-found: warn

@@ -196,8 +196,9 @@
 ;; `isearch' and `fringe' are preloaded too -- same story as `prog-mode' above.
 (setq isearch-lazy-count t)
 
-;; left fringe only
-(set-fringe-mode '(nil . 0))
+;; left fringe only; terminal-only Emacs builds (CI) have no fringe commands
+(when (fboundp 'set-fringe-mode)
+  (set-fringe-mode '(nil . 0)))
 
 (with-eval-after-load 'display-line-numbers
   ;; disable line numbers to boost performance
