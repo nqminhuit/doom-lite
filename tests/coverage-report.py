@@ -24,9 +24,12 @@ def group(f):
 
 
 def main():
+    if not REPORT.is_file():
+        print(f"No coverage report at {REPORT}; did COVERAGE=1 tests/run.sh run?", file=sys.stderr)
+        return 1
     data = json.loads(REPORT.read_text())["undercover.el"]["coverage"]
     by_path = {str(Path(k).resolve()): v for k, v in data.items()}
-    stats = defaultdict(lambda: [0, 0, 0])  # files, relevant, covered
+    stats = defaultdict(lambda: [0, 0, 0, 0])  # files, relevant, covered, loaded
     missing = 0
     for f in sources():
         s = stats[group(f)]
@@ -35,6 +38,7 @@ def main():
         if lines is None:
             missing += 1
             continue
+        s[3] += 1
         hits = [n for n in lines if n is not None]
         s[1] += len(hits)
         s[2] += sum(1 for n in hits if n > 0)
@@ -42,15 +46,19 @@ def main():
     def pct(s):
         return 100 * s[2] / s[1] if s[1] else 0.0
 
+    total = sum(s[0] for s in stats.values())
     rel = sum(s[1] for s in stats.values())
     cov = sum(s[2] for s in stats.values())
     print("## Line coverage\n")
-    print(f"**{100 * cov / rel:.1f}%** ({cov} of {rel} lines in files the tests loaded)\n")
-    print("| Directory | Files | Lines | Covered | % |")
+    overall = f"**{100 * cov / rel:.1f}%** " if rel else "**n/a** "
+    print(f"{overall}({cov} of {rel} lines in the {total - missing} of {total} files the tests loaded)\n")
+    print("| Directory | Loaded | Lines | Covered | % |")
     print("|---|---:|---:|---:|---:|")
-    for name, s in sorted(stats.items(), key=lambda kv: (pct(kv[1]), kv[0])):
-        print(f"| `{name}` | {s[0]} | {s[1]} | {s[2]} | {pct(s):.1f} |")
-    print(f"\n{missing} of {sum(s[0] for s in stats.values())} source files have no coverage data (never loaded by any test).")
+    # Directories with no loaded file are the biggest gaps: first, then ascending by %.
+    for name, s in sorted(stats.items(), key=lambda kv: (kv[1][3] > 0, pct(kv[1]), kv[0])):
+        shown = f"{pct(s):.1f}" if s[3] else "—"
+        print(f"| `{name}` | {s[3]}/{s[0]} | {s[1]} | {s[2]} | {shown} |")
+    print(f"\n{missing} of {total} source files have no coverage data (never loaded by any test).")
 
 
 if __name__ == "__main__":
