@@ -245,11 +245,10 @@
 (defface lst-parent '((t :foreground "black")) "Test face." :group 'faces)
 (defface lst-child '((t :foreground "black")) "Test face." :group 'faces)
 
-(ert-deftest lst/run-customize-theme-hook-returns-fn-value-and-clears-inhibit ()
+(ert-deftest lst/run-customize-theme-hook-returns-nil-and-clears-inhibit ()
   (let ((custom--inhibit-theme-enable t) seen)
-    (should (eq (doom--run-customize-theme-hook
-                 (lambda () (setq seen custom--inhibit-theme-enable) 'result))
-                'result))
+    (should-not (doom--run-customize-theme-hook
+                 (lambda () (setq seen custom--inhibit-theme-enable) 'result)))
     (should-not seen)
     (should (eq custom--inhibit-theme-enable t))))
 
@@ -275,9 +274,7 @@
     (doom-apply-customized-faces-h)
     (should (equal (sort ran #'string<) '(a b)))))
 
-;; `run-hook-wrapped' stops at the first non-nil wrapper result, which is the hook fn's value.
 (ert-deftest lst/apply-customized-faces-does-not-stop-at-a-truthy-hook-function ()
-  :expected-result :failed
   (let ((doom-customize-theme-hook nil) ran)
     (add-hook 'doom-customize-theme-hook (lambda () (push 'a ran) t))
     (add-hook 'doom-customize-theme-hook (lambda () (push 'b ran) nil) 'append)

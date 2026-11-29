@@ -9,7 +9,9 @@
   (letf! (defadvice put (:before-while (symbol prop value))
            (not (string-prefix-p "saved-" (symbol-name prop))))
     (dlet (custom--inhibit-theme-enable)
-      (funcall fn))))
+      (funcall fn)))
+  ;; nil so `run-hook-wrapped' keeps going whatever FN returns.
+  nil)
 
 (add-hook! 'doom-load-theme-hook
   (defun doom-apply-customized-faces-h ()

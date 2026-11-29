@@ -178,9 +178,7 @@ Afterwards `lui--deleted' holds (FRAME . `delete-frame-functions') per deletion.
   (lui--with-fake-frames '(a) nil
     (should-not (doom-kill-childframes-h 'x 'y))))
 
-;; The parent-frame check reads the selected frame instead of the loop's frame.
 (ert-deftest lui/kill-childframes-checks-each-frame-not-the-selected-one ()
-  :expected-result :failed
   (lui--with-fake-frames '(a b) '(((nil . parent-frame) . child))
     (doom-kill-childframes-h))
   (should-not lui--deleted))
