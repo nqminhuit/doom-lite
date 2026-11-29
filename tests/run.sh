@@ -9,9 +9,16 @@ run() {
   "$@" || failed+=("$*")
 }
 
+# COVERAGE=1 instruments the sources first and merges into .coverage/ (see tests/coverage.el).
+pre=()
+if [[ "${COVERAGE:-}" == 1 ]]; then
+  rm -f .coverage/resultset.json # merging into a stale report would inflate it
+  pre=(-l tests/coverage.el)
+fi
+
 run tests/smoke-guard-test.sh
 for f in tests/unit/*-tests.el; do
-  run emacs --batch -Q -l "$f" -f ert-run-tests-batch-and-exit
+  run emacs --batch -Q "${pre[@]}" -l "$f" -f ert-run-tests-batch-and-exit
 done
 
 if [[ ${#failed[@]} -gt 0 ]]; then
