@@ -4,10 +4,11 @@
 (require 'cc-mode)
 
 (load (expand-file-name "../config-dir.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
-(load (expand-file-name "modules/minh/abbrev/config.el" (tcd-config-dir)) nil t)
+(tcd-load "modules/minh/abbrev/config.el")
 
 (defun abbrev-tests--in-code-p (text)
   "Return `m/abbrev-in-code-p' with point at the `|' marker in TEXT."
+  (tcd-config-dir)
   (with-temp-buffer
     (java-mode)
     (insert text)
@@ -28,6 +29,7 @@
   (should-not (abbrev-tests--in-code-p "/* foo |bar */")))
 
 (ert-deftest abbrev/java-snippets-are-disabled-in-strings-and-comments ()
+  (tcd-config-dir)
   (dolist (name '("mctor" "opnul"))
     (let ((sym (abbrev--symbol name java-ts-mode-abbrev-table)))
       (should sym)
