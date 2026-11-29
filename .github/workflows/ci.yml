@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Emacs 31.1
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: purcell/setup-emacs@master
+        with:
+          version: '31.1'
+
+      - name: Report environment
+        run: |
+          emacs --version
+          # Several tests skip themselves without these. Announce that
+          # rather than losing the coverage quietly if the image changes.
+          if ! command -v git >/dev/null 2>&1; then
+            echo "::warning::git not found; project and workspace tests will skip"
+          fi
+          # The config tests read the user's private config, which CI cannot
+          # check out, so they skip here and only run on a local machine.
+          echo "::warning::No Doom config on CI; tests that read it skip (local-only)"
+          # Evil is not installed, so the keybinding and comment tests skip.
+          echo "::warning::Evil not installed; keybinds and comment tests skip"
+
+      - name: Unit tests
+        # run.sh keeps going after a failure and reports all of them at the end.
+        run: tests/run.sh
