@@ -5,6 +5,8 @@ name: Canary
 # A failed scheduled run emails the user who last edited the cron line below.
 
 on:
+  push: # TEMP
+    branches: ['ci-daily-canary']
   schedule:
     # 01:00 UTC = 08:00 Asia/Ho_Chi_Minh.
     - cron: '0 1 * * *'
