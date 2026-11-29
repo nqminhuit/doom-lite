@@ -25,9 +25,6 @@ concurrency:
 
 env:
   EMACS_VERSION: '31.1'
-  CANARY_DIR: ${{ github.workspace }}/../canary
-  GRAMMARS_DIR: ${{ github.workspace }}/../grammars
-  STATE_DIR: ${{ github.workspace }}/../state
 
 jobs:
   canary:
@@ -35,6 +32,15 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      - name: Pick scratch directories
+        # Outside the checkout so canary.sh's `git clean` and the worktree never see them.
+        run: |
+          {
+            echo "CANARY_DIR=$RUNNER_TEMP/canary"
+            echo "GRAMMARS_DIR=$RUNNER_TEMP/grammars"
+            echo "STATE_DIR=$RUNNER_TEMP/state"
+          } >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
         with:
           # canary.sh adds a worktree of this checkout, so it needs every ref.
@@ -99,6 +105,9 @@ jobs:
             grep -h -E '^[^ ]+: [^ ]+ -> [^ ]+$|^ *[-*] .*: [^ ]+ -> [^ ]+$' "$state"/*.log 2>/dev/null || echo "none"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          echo "::group::canary log"
+          cat "$state"/*.log 2>/dev/null || true
+          echo "::endgroup::"
 
       - uses: actions/upload-artifact@v4
         if: always()
