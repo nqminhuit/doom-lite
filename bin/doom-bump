@@ -8,6 +8,7 @@
 (defcli! bump
     ((push-pending? ("--push-pending") "Only push the last bump's commit (used internally once smoke passes)")
      (no-smoke?     ("--no-smoke") "Skip the smoke test; push right after 'doom sync'")
+     (canary?       ("--canary") "Dry run: bump in-tree pins without committing, then sync and test")
      &args packages)
   "Bump the :pin of packages to their upstream HEAD.
 
@@ -20,9 +21,17 @@ are checked. The packages.el files must be committed and clean first. Undo with
 'doom rollback'.
 
 With --no-smoke the smoke test is skipped and the push follows the sync.
-With --push-pending nothing is bumped; the last bump's commit is just pushed."
+With --push-pending nothing is bumped; the last bump's commit is just pushed.
+With --canary only pins inside doom-lite are rewritten, nothing is asked,
+committed or pushed, and it exits non-zero if sync, smoke or tests/run.sh fail.
+The rewritten pins stay in the working tree (tests/canary.sh uses a scratch worktree)."
+  (when (and canary? push-pending?)
+    (user-error "--canary cannot be combined with --push-pending"))
   (cond
    (push-pending? (doom-packages-push-bump))
+   (canary?
+    (when (doom-packages-bump (mapcar #'intern packages) t t)
+      (exit! (doom-packages-bump-shell-command nil t))))
    ((doom-packages-bump (mapcar #'intern packages) (get! :suppress-prompts?))
     ;; Run in a fresh process so sync reads the rewritten pins.
     (exit! (doom-packages-bump-shell-command no-smoke?))))
