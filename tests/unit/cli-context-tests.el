@@ -65,3 +65,30 @@
                  2)))
 
 ;;; cli-context-tests.el ends here
+
+(defvar doom-debug-mode)
+(defvar doom-log-level)
+
+(ert-deftest cli-context/restart-script-glues-cleanup-and-run-lines ()
+  (let* ((temporary-file-directory (file-name-as-directory (make-temp-file "clct-restart" t)))
+         (doom-debug-mode nil)
+         (c (make-doom-cli-context :pid 4242 :step 0))
+         (script (expand-file-name "doom.4242.0.sh" temporary-file-directory))
+         (context (expand-file-name "doom.4242.0.context" temporary-file-directory)))
+    (setf (doom-cli-context-stdin c) (generate-new-buffer " *clct*")
+          (doom-cli-context-stdout c) (generate-new-buffer " *clct*")
+          (doom-cli-context-stderr c) (generate-new-buffer " *clct*"))
+    (unwind-protect
+        (progn
+          (cl-letf (((symbol-function 'doom-cli--exit) #'ignore))
+            (let ((inhibit-message t))
+              (doom-cli--restart '("doom" "sync" "a b") c)))
+          (let ((text (with-temp-buffer (insert-file-contents script) (buffer-string))))
+            (should (string-match-p
+                     (concat "^  rm -f " (regexp-quote script) " " (regexp-quote context) "$")
+                     text))
+            (should (string-match-p "^_doomrun() {\n  doom sync \"a b\"\n}\n" text))
+            (should (string-suffix-p "_doomrun \"$@\"\n" text))
+            (should-not (string-match-p "\n\n" text))
+            (should (zerop (call-process "sh" nil nil nil "-n" script)))))
+      (delete-directory temporary-file-directory t))))
