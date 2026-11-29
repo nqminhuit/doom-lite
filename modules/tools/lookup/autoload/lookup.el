@@ -78,31 +78,33 @@ This can be passed nil as its second argument to unset handlers for MODES. e.g.
          (lambda ()
            (cl-destructuring-bind (&key definition implementations type-definition references documentation file xref-backend async)
                plist
-             (cl-mapc #'+lookup--set-handler
-                      (list definition
-                            implementations
-                            type-definition
-                            references
-                            documentation
-                            file
-                            xref-backend)
-                      (list '+lookup-definition-functions
-                            '+lookup-implementations-functions
-                            '+lookup-type-definition-functions
-                            '+lookup-references-functions
-                            '+lookup-documentation-functions
-                            '+lookup-file-functions
-                            'xref-backend-functions)
-                      (make-list 5 async)
-                      (make-list 5 (or (eq major-mode mode)
-                                       (memq mode (get major-mode 'derived-mode-extra-parents))
-                                       (and (boundp mode)
-                                            (symbol-value mode))))))))
+             (let ((enable (or (eq major-mode mode)
+                               (memq mode (get major-mode 'derived-mode-extra-parents))
+                               (and (boundp mode)
+                                    (symbol-value mode)))))
+               (cl-mapc (lambda (spec functions-var)
+                          (+lookup--set-handler spec functions-var async enable))
+                        (list definition
+                              implementations
+                              type-definition
+                              references
+                              documentation
+                              file
+                              xref-backend)
+                        (list '+lookup-definition-functions
+                              '+lookup-implementations-functions
+                              '+lookup-type-definition-functions
+                              '+lookup-references-functions
+                              '+lookup-documentation-functions
+                              '+lookup-file-functions
+                              'xref-backend-functions))))))
         (add-hook hook fn)))))
 
 
 ;;
 ;;; Helpers
+
+(defconst +lookup--no-identifier-msg "Nothing under point")
 
 (defun +lookup--set-handler (spec functions-var &optional async enable)
   (when spec
@@ -134,7 +136,8 @@ This can be passed nil as its second argument to unset handlers for MODES. e.g.
                    (eq result 'deferred)))
               ((or result
                    (null origin)
-                   (/= (point-marker) origin))
+                   (not (and (eq (current-buffer) (marker-buffer origin))
+                             (= (point) origin))))
                (prog1 (point-marker)
                  (set-window-configuration wconf)))))
     ((error user-error)
@@ -243,6 +246,7 @@ See `ffap-alist' for ways to tweak how files are resolved. Falls back to
 whatever find-in-project functionality is available in your active completion
 framework (ivy, helm, vertico, etc), otherwise falling back to
 `find-file-at-point''s file prompt."
+  (require 'ffap)
   (let ((initial-buffer (current-buffer))
         (guess
          (cond (identifier)
@@ -250,7 +254,7 @@ framework (ivy, helm, vertico, etc), otherwise falling back to
                 (buffer-substring-no-properties
                  (doom-region-beginning)
                  (doom-region-end)))
-               ((if (require 'ffap) (ffap-guesser))) ; Powerful! See `ffap-alist'
+               ((ffap-guesser)) ; Powerful! See `ffap-alist'
                ((thing-at-point 'filename t)))))
     (cond ((and (stringp guess)
                 (or (file-exists-p guess)
@@ -261,8 +265,9 @@ framework (ivy, helm, vertico, etc), otherwise falling back to
                 ;; Only do this with paths that contain segments, to reduce
                 ;; false positives.
                 (string-match-p "/" guess)
-                (when-let* ((dir (locate-dominating-file default-directory guess)))
-                  (when (file-in-directory-p dir (doom-project-root))
+                (when-let* ((root (doom-project-root))
+                            (dir (locate-dominating-file default-directory guess)))
+                  (when (file-in-directory-p dir root)
                     (find-file (doom-path dir guess))
                     t))))
           ;; Fallback prompters
@@ -312,7 +317,7 @@ ripgrep/the_silver_searcher text search, then `evil-goto-definition' if
 evil-mode is active."
   (interactive (list (doom-thing-at-point-or-region)
                      current-prefix-arg))
-  (cond ((null identifier) (user-error "Nothing under point"))
+  (cond ((null identifier) (user-error +lookup--no-identifier-msg))
         ((+lookup--jump-to :definition identifier nil arg))
         ((user-error "Couldn't find the definition of %S" (substring-no-properties identifier)))))
 
@@ -324,7 +329,7 @@ Each function in `+lookup-implementations-functions' is tried until one changes
 the point or current buffer."
   (interactive (list (doom-thing-at-point-or-region)
                      current-prefix-arg))
-  (cond ((null identifier) (user-error "Nothing under point"))
+  (cond ((null identifier) (user-error +lookup--no-identifier-msg))
         ((+lookup--jump-to :implementations identifier nil arg))
         ((user-error "Couldn't find the implementations of %S" (substring-no-properties identifier)))))
 
@@ -336,7 +341,7 @@ Each function in `+lookup-type-definition-functions' is tried until one changes
 the point or current buffer."
   (interactive (list (doom-thing-at-point-or-region)
                      current-prefix-arg))
-  (cond ((null identifier) (user-error "Nothing under point"))
+  (cond ((null identifier) (user-error +lookup--no-identifier-msg))
         ((+lookup--jump-to :type-definition identifier nil arg))
         ((user-error "Couldn't find the definition of %S" (substring-no-properties identifier)))))
 
@@ -349,7 +354,7 @@ point and/or current buffer. Falls back to a naive ripgrep/the_silver_searcher
 search otherwise."
   (interactive (list (doom-thing-at-point-or-region)
                      current-prefix-arg))
-  (cond ((null identifier) (user-error "Nothing under point"))
+  (cond ((null identifier) (user-error +lookup--no-identifier-msg))
         ((+lookup--jump-to :references identifier nil arg))
         ((user-error "Couldn't find references of %S" (substring-no-properties identifier)))))
 
@@ -362,7 +367,8 @@ for the current mode/buffer (if any), then falls back to the backends in
 `+lookup-documentation-functions'."
   (interactive (list (doom-thing-at-point-or-region)
                      current-prefix-arg))
-  (cond ((+lookup--jump-to :documentation identifier #'pop-to-buffer arg))
+  (cond ((null identifier) (user-error +lookup--no-identifier-msg))
+        ((+lookup--jump-to :documentation identifier #'pop-to-buffer arg))
         ((user-error "Couldn't find documentation for %S" (substring-no-properties identifier)))))
 
 ;;;###autoload

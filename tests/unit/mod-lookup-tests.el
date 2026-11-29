@@ -129,7 +129,6 @@
     (should (equal (mlt--called) '(command-h)))))
 
 (ert-deftest mod-lookup/run-handlers-buffer-change-counts-as-success ()
-  :expected-result :failed ; origin/result compare positions only, so same-position buffer switch is "no change"
   (mlt--with-buffer
     (should (+lookup--run-handlers #'mlt--h-other-buffer mlt--id (point-marker)))))
 
@@ -262,7 +261,6 @@
         (should-error (+lookup/documentation mlt--id) :type 'user-error)))))
 
 (ert-deftest mod-lookup/documentation-without-identifier-is-a-user-error ()
-  :expected-result :failed ; nil identifier reaches substring-no-properties: wrong-type-argument
   (mlt--with-buffer
     (let ((+lookup-documentation-functions nil))
       (mlt--quiet
@@ -334,14 +332,12 @@
                        (cons 'mlt--h-ok (default-value '+lookup-definition-functions))))))))
 
 (ert-deftest mod-lookup/register-file-handler ()
-  :expected-result :failed ; cl-mapc stops at the 5 `make-list' entries, so :file and :xref-backend are never set up
   (mlt--with-registered 'mlt-major-mode '(:file mlt--h-ok)
     (with-temp-buffer
       (mlt-major-mode)
       (should (memq 'mlt--h-ok (mlt--local-handlers '+lookup-file-functions))))))
 
 (ert-deftest mod-lookup/register-xref-backend ()
-  :expected-result :failed ; same truncation as register-file-handler
   (mlt--with-registered 'mlt-major-mode '(:xref-backend mlt--h-ok)
     (with-temp-buffer
       (mlt-major-mode)
@@ -568,7 +564,6 @@
         (should (equal prompted (list (doom-project-root) rel)))))))
 
 (ert-deftest mod-lookup/ffap-relative-path-outside-a-project ()
-  :expected-result :failed ; file-in-directory-p gets a nil project root: wrong-type-argument
   (let* ((outer (file-name-as-directory (file-truename (make-temp-file "mlt-np" t))))
          (default-directory (expand-file-name "a/" outer))
          (project-list-file (expand-file-name "projects" outer)))
@@ -584,11 +579,14 @@
       (delete-directory outer t))))
 
 (ert-deftest mod-lookup/ffap-with-identifier-loads-ffap ()
-  :expected-result :failed ; ffap-url-p is called without (require 'ffap) when an identifier is passed
   (when (featurep 'ffap) (unload-feature 'ffap t))
-  (should (condition-case nil
-              (progn (+lookup-ffap-backend-fn "/nonexistent/mlt-file") t)
-            (void-function nil))))
+  ;; Stub the fallbacks so only the missing `ffap-url-p' could fail.
+  (cl-letf (((symbol-function '+vertico/consult-fd-or-find) #'ignore)
+            ((symbol-function 'ffap-prompter) (lambda (_) "unused"))
+            ((symbol-function 'find-file-at-point) #'ignore))
+    (should (condition-case nil
+                (progn (+lookup-ffap-backend-fn "/nonexistent/mlt-file") t)
+              (void-function nil)))))
 
 (ert-deftest mod-lookup/ffap-falls-back-to-project-file-search ()
   (mlt--with-dir
