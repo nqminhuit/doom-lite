@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Daily canary: bumps pins in a scratch worktree and runs sync, smoke and unit tests there.
 # DOOM_CANARY_REF (default origin/master) picks the ref to test.
-# Never commits or pushes; only reads ~/.config/doom-lite, and never touches this checkout or the config repo.
+# Never commits or pushes; only reads ~/.config/doom-lite (or $DOOM_CANARY_GRAMMARS for tree-sitter grammars), and never touches this checkout or the config repo.
 # Exit: 0 ok or nothing to bump, 1 a step failed, 2 refused to run.
 set -uo pipefail
 
@@ -10,6 +10,7 @@ DIR=${DOOM_CANARY_DIR:-$HOME/worktrees/doom-lite/doom-lite-canary}
 CONFIG=${DOOM_LITE_CONFIG:-} # default: the worktree's own config/, so core and config come from the same ref
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/doom-lite-canary
 LIVE=$HOME/.config/doom-lite
+GRAMMARS=${DOOM_CANARY_GRAMMARS:-$LIVE/.local/etc/tree-sitter} # where to copy tree-sitter grammars from
 SOCK=doom-smoke
 REF=${DOOM_CANARY_REF:-origin/master}
 KEEP_LOGS=30
@@ -60,11 +61,11 @@ git -C "$dir" clean -qfd -e .local >>"$LOG" 2>&1 || fail clean
 CONFIG=${CONFIG:-$dir/config}
 [[ -f $CONFIG/init.el ]] || refuse "no init.el in $CONFIG (set DOOM_LITE_CONFIG)"
 
-# Grammars are installed by hand (an interactive prompt), so smoke would fail on a fresh .local; copy them read-only from the live install.
-if [[ -d $LIVE/.local/etc/tree-sitter ]]; then
-  mkdir -p "$dir/.local/etc/tree-sitter" && cp --update=none "$LIVE"/.local/etc/tree-sitter/* "$dir/.local/etc/tree-sitter/" 2>/dev/null
+# Grammars are installed by hand (an interactive prompt), so smoke would fail on a fresh .local; copy them read-only from $GRAMMARS.
+if [[ -d $GRAMMARS ]]; then
+  mkdir -p "$dir/.local/etc/tree-sitter" && cp --update=none "$GRAMMARS"/* "$dir/.local/etc/tree-sitter/" 2>/dev/null
 else
-  echo "canary: warning: no grammars at $LIVE/.local/etc/tree-sitter to copy; smoke will likely fail on missing tree-sitter grammars" | tee -a "$LOG" >&2
+  echo "canary: warning: no grammars at $GRAMMARS to copy; smoke will likely fail on missing tree-sitter grammars" | tee -a "$LOG" >&2
 fi
 
 export EMACSDIR="$dir/" DOOMDIR="${CONFIG%/}/" DOOM_LITE_CONFIG="$CONFIG"
