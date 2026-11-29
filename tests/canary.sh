@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Daily canary: bumps pins in a scratch worktree and runs sync, smoke and unit tests there.
+# Canary: bumps pins in a scratch worktree and runs sync, smoke and unit tests there (also when nothing bumped).
 # DOOM_CANARY_REF (default origin/master) picks the ref to test.
 # Never commits or pushes; only reads ~/.config/doom-lite (or $DOOM_CANARY_GRAMMARS for tree-sitter grammars), and never touches this checkout or the config repo.
 # Exit: 0 ok or nothing to bump, 1 a step failed, 2 refused to run.
