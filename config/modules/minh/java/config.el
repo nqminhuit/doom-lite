@@ -20,6 +20,20 @@
    (format "~/.m2/repository/org/projectlombok/lombok/%s/lombok-%s.jar"
            +java/lombok-version +java/lombok-version)))
 
+(defconst +java/format-style-file
+  "/opt/minh/linux-config/configs/eclipse-java-google-style_customize.xml"
+  "Eclipse formatter profile for jdtls; formatting uses jdtls defaults when it is missing.")
+
+(defconst +java/debug-plugin-jar
+  (expand-file-name "~/.m2/repository/com/microsoft/java/com.microsoft.java.debug.plugin/0.53.1/com.microsoft.java.debug.plugin-0.53.1.jar")
+  "java-debug plugin bundle for jdtls; omitted when it is missing.")
+
+(defun +java--format-options ()
+  "The jdtls `:format' options, with `+java/format-style-file' only when it exists."
+  `(:enabled t
+    ,@(when (file-readable-p +java/format-style-file)
+        `(:settings (:url ,(concat "file://" +java/format-style-file) :profile "GoogleStyleCustom")))))
+
 (defvar +java--lombok-warned nil
   "Non-nil once the missing-Lombok warning was shown; eglot may ask for the contact repeatedly.")
 
@@ -59,7 +73,7 @@
   (defun jdtls-initialization-options ()
     `(:settings (:java (:autobuild (:enabled t)
                                    :import (:generatesMetadataFilesAtProjectRoot t)
-                                   :format (:enabled t :settings (:url "file:///opt/minh/linux-config/configs/eclipse-java-google-style_customize.xml" :profile "GoogleStyleCustom"))
+                                   :format ,(+java--format-options)
                                    :completion (:overwrite :json-false
                                                            :guessMethodArguments t
                                                            :lazyResolveTextEdit (:enabled t))
@@ -70,7 +84,7 @@
                 :extendedClientCapabilities (:classFileContentsSupport t :overrideMethodsPromptSupport t)
 
                 ;; mvn org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get -Dartifact=com.microsoft.java:com.microsoft.java.debug.plugin:0.53.1
-                :bundles ["/home/minh/.m2/repository/com/microsoft/java/com.microsoft.java.debug.plugin/0.53.1/com.microsoft.java.debug.plugin-0.53.1.jar"]))
+                :bundles ,(if (file-exists-p +java/debug-plugin-jar) (vector +java/debug-plugin-jar) [])))
 
   (cl-defmethod eglot-initialization-options (server &context (major-mode java-mode))
     (jdtls-initialization-options))

@@ -11,8 +11,13 @@ Customize this to point to a project-specific ignore file if needed."
 Built on demand rather than as a `defconst': the old constant baked in
 `m-fd-ignore-file' at load time, so customising the defcustom it reads
 had no effect."
-  (list "-HI" "-c" "never" "--type" "f"
-        "--ignore-file" (expand-file-name m-fd-ignore-file)))
+  (let ((ignore-file (expand-file-name m-fd-ignore-file)))
+    (append (list "-HI" "-c" "never" "--type" "f")
+            (if (file-readable-p ignore-file)
+                (list "--ignore-file" ignore-file)
+              ;; -HI would otherwise list .git internals; fd reports a bad ignore file only on stderr.
+              (message "m-fd-ignore-file not found: %s (customize it); listing without it" ignore-file)
+              (list "--exclude" ".git")))))
 
 (defun m--call (program &rest args)
   "Run PROGRAM with ARGS and return its stdout as a string.
@@ -76,16 +81,21 @@ for details on the conversion and output format."
   (mtime/convert-millis-to-date
    (or (word-at-point) (user-error "No word at point"))))
 
+(defconst m-catcmd-file "/opt/minh/linux-config/ref/useful_linux_commands"
+  "Reference file listing the commands `m/catcmd' offers.")
+
 ;;;###autoload
 (defun m/catcmd ()
   "Copy a useful Linux command from a predefined reference file to the kill ring.
 Uses `consult' to select from the commands listed in
-`/opt/minh/linux-config/ref/useful_linux_commands'.
+`m-catcmd-file'.
 Strips trailing `$` if present and displays
 a message with the copied command."
   (interactive)
+  (unless (file-readable-p m-catcmd-file)
+    (user-error "Command reference not found: %s" m-catcmd-file))
   (require 'consult)
-  (let* ((file "/opt/minh/linux-config/ref/useful_linux_commands")
+  (let* ((file m-catcmd-file)
          (lines (with-temp-buffer
                   (insert-file-contents file)
                   (split-string (buffer-string) "\n" t)))
