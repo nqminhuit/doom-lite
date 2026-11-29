@@ -91,7 +91,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 | Command | What it does |
 |---|---|
 | `doom up` | Pulls doom-lite (`git pull --ff-only`), then syncs if anything was pulled. |
-| `doom bump [PACKAGE...]` | Moves package pins to their upstream head, commits and pushes, then syncs. |
+| `doom bump [PACKAGE...]` | Moves package pins to their upstream head, commits, syncs, runs the smoke test, then pushes. |
 | `doom rollback` | Undoes whichever of the two ran last, then syncs. |
 
 `doom bump` and `doom rollback` show what they will change and ask first; `-!` skips the question (needed when there is no terminal to answer it, e.g. from a script). Restart Emacs after anything that synced. Configuration updates are managed separately in linux-config.
@@ -105,10 +105,10 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 ### doom bump
 
 - Checks each pinned package's upstream (the recipe's `:branch`, if set) and lists the repos that moved, with a compare link each. Pass package names to check only those; packages sharing a repo move together.
-- On `y` it rewrites the `:pin`s, commits only those `packages.el` files (one commit per repo), pushes doom-lite, and syncs. Pins in `$DOOMDIR` are committed in that repo but not pushed.
+- On `y` it rewrites the `:pin`s, commits only those `packages.el` files (one commit per repo), then runs `doom sync` and `tests/smoke.sh` and pushes doom-lite only if both pass; otherwise the bump stays a local commit (fix it or `doom rollback`). `--no-smoke` skips the smoke test; `--push-pending` just pushes the last bump's commit. Pins in `$DOOMDIR` are committed in that repo but never pushed.
 - With every pin current it prints `All pins are current` and stops, without syncing.
 - Refuses if a `packages.el` it would edit has uncommitted changes.
-- Pushing needs write access to the remote (the installed checkout uses SSH). If the push fails it warns and keeps the commit local; push it yourself later.
+- Pushing needs write access to the remote (the installed checkout uses SSH). If the push fails it warns and keeps the commit local; push it yourself later or rerun `doom bump --push-pending`.
 - A trailing version comment on the pin line (for example `; 4.7.1`) is dropped, since it goes stale.
 
 ### doom rollback

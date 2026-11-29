@@ -79,10 +79,20 @@
   (prt--with-env
     (let ((emacs (concat pbt--root "emacs/")) (cfg (concat pbt--root "cfg/")))
       (prt--bump-two-files)
+      (doom-packages-push-bump)
       (should (prt--rollback t))
       (should (equal (pbt--remote-head emacs) (pbt--head emacs)))
       (should (equal (pbt--git cfg "log" "-1" "--format=%s") "Revert \"Bump b\""))
       (should-not (equal (pbt--remote-head cfg) (pbt--head cfg))))))
+
+(ert-deftest prt-rollback-of-unpushed-bump-stays-local ()
+  (prt--with-env
+    (let ((emacs (concat pbt--root "emacs/")))
+      (prt--bump-two-files)
+      (let ((remote (pbt--remote-head emacs)))
+        (should (prt--rollback t))
+        (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Revert \"Bump a\""))
+        (should (equal (pbt--remote-head emacs) remote))))))
 
 (ert-deftest prt-rollback-refuses-when-commit-left-history ()
   (prt--with-env

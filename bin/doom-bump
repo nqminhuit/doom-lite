@@ -6,18 +6,26 @@
 (require 'doom-packages)
 
 (defcli! bump
-    (&args packages)
+    ((push-pending? ("--push-pending") "Only push the last bump's commit (used internally once smoke passes)")
+     (no-smoke?     ("--no-smoke") "Skip the smoke test; push right after 'doom sync'")
+     &args packages)
   "Bump the :pin of packages to their upstream HEAD.
 
 Resolves the newest commit of each package's repo (its :branch, if the recipe
 has one), lists what changed with compare links, asks for confirmation, rewrites
-the :pin in the packages.el that sets it, commits the change (and pushes
-doom-lite), then runs 'doom sync'. If PACKAGES are given, only their repos are
-checked. The packages.el files must be committed and clean first. Undo with
-'doom rollback'."
-  (when (doom-packages-bump (mapcar #'intern packages) (get! :suppress-prompts?))
-    ;; Sync in a fresh process so it reads the rewritten pins.
-    (exit! "doom" "sync"))
+the :pin in the packages.el that sets it, and commits the change. It then runs
+'doom sync' and tests/smoke.sh, and pushes doom-lite only if both pass; on a
+failure the bump stays a local commit. If PACKAGES are given, only their repos
+are checked. The packages.el files must be committed and clean first. Undo with
+'doom rollback'.
+
+With --no-smoke the smoke test is skipped and the push follows the sync.
+With --push-pending nothing is bumped; the last bump's commit is just pushed."
+  (cond
+   (push-pending? (doom-packages-push-bump))
+   ((doom-packages-bump (mapcar #'intern packages) (get! :suppress-prompts?))
+    ;; Run in a fresh process so sync reads the rewritten pins.
+    (exit! (doom-packages-bump-shell-command no-smoke?))))
   t)
 
 ;;; doom-bump ends here
