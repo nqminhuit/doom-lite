@@ -277,7 +277,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
     (pbt--write pbt--user-file (pbt--decl 'c))
     (list a2 c2)))
 
-(ert-deftest pbt-commits-only-pin-files-and-pushes-doom-lite-only ()
+(ert-deftest pbt-commits-only-pin-files-and-pushes-nothing ()
   (pbt--with-env
     (let ((doom-state-dir (concat pbt--root "state/")) (emacs (concat pbt--root "emacs/"))
           (cfg (concat pbt--root "cfg/")))
@@ -291,7 +291,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
         (should (equal (pbt--git emacs "status" "--short") "M other.txt"))
         (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Bump a"))
         (should (string-match-p "\\`- a: 1111111 -> [0-9a-f]\\{7\\}\\'" (pbt--git emacs "log" "-1" "--format=%b")))
-        (should (equal (pbt--remote-head emacs) (pbt--head emacs)))
+        (should-not (equal (pbt--remote-head emacs) (pbt--head emacs)))
         (should (equal (pbt--git cfg "log" "-1" "--format=%s") "Bump c"))
         (should (equal (pbt--remote-head cfg) cfg-remote))
         (should-not (equal (pbt--head cfg) cfg-remote))
@@ -299,7 +299,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
         (let ((commits (plist-get (doom-packages--rollback-read) :commits)))
           (should (= 2 (length commits)))
           (dolist (c commits)
-            (should (eq (plist-get c :pushed) (file-equal-p (plist-get c :dir) emacs))))
+            (should-not (plist-get c :pushed)))
           (should-not (plist-get (doom-packages--rollback-read) :files)))))))
 
 (ert-deftest pbt-multi-package-subject ()
@@ -324,15 +324,62 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
         (should (equal (pbt--slurp pbt--user-file) user))
         (should-not (file-exists-p (doom-packages--rollback-file)))))))
 
-(ert-deftest pbt-push-failure-warns-and-keeps-commit ()
+(defun pbt--bump-a ()
+  "Bump package a in the emacs repo and return the emacs dir."
+  (let ((emacs (concat pbt--root "emacs/")))
+    (pbt--commit "a")
+    (pbt--write pbt--module-file (pbt--decl 'a))
+    (should (pbt--bump nil t))
+    emacs))
+
+(defun pbt--pushed-flags ()
+  (mapcar (lambda (c) (plist-get c :pushed)) (plist-get (doom-packages--rollback-read) :commits)))
+
+(ert-deftest pbt-push-bump-pushes-and-marks-pushed ()
   (pbt--with-env
-    (let ((doom-state-dir (concat pbt--root "state/")) (emacs (concat pbt--root "emacs/")))
-      (pbt--commit "a")
-      (pbt--write pbt--module-file (pbt--decl 'a))
-      (pbt--prepare pbt--module-file)
-      (pbt--git emacs "remote" "set-url" "origin" (concat pbt--root "missing.git"))
+    (let* ((doom-state-dir (concat pbt--root "state/")) (emacs (pbt--bump-a)))
+      (should-not (equal (pbt--remote-head emacs) (pbt--head emacs)))
+      (should (doom-packages-push-bump))
+      (should (equal (pbt--remote-head emacs) (pbt--head emacs)))
+      (should (equal (pbt--pushed-flags) '(t)))
+      (should (string-match-p "Pushed" (pbt--output))))))
+
+(ert-deftest pbt-push-bump-skips-other-checkouts ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")) (cfg (concat pbt--root "cfg/")))
+      (pbt--commit "c")
+      (pbt--write pbt--user-file (pbt--decl 'c))
       (should (pbt--bump nil t))
+      (let ((remote (pbt--remote-head cfg)))
+        (should-not (doom-packages-push-bump))
+        (should (equal (pbt--remote-head cfg) remote))))))
+
+(ert-deftest pbt-push-bump-nothing-pending ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")))
+      (should-not (doom-packages-push-bump))
+      (should (string-match-p "No unpushed" (pbt--output)))
+      (pbt--bump-a)
+      (should (doom-packages-push-bump))
+      (should-not (doom-packages-push-bump))
+      (doom-packages-record-up (concat pbt--root "emacs/") "a" "b")
+      (should-not (doom-packages-push-bump)))))
+
+(ert-deftest pbt-push-bump-failure-warns-and-keeps-unpushed ()
+  (pbt--with-env
+    (let* ((doom-state-dir (concat pbt--root "state/")) (emacs (pbt--bump-a)))
+      (pbt--git emacs "remote" "set-url" "origin" (concat pbt--root "missing.git"))
+      (should-error (doom-packages-push-bump) :type 'user-error)
       (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Bump a"))
       (should (string-match-p "git push failed" (pbt--output)))
       (should (string-match-p "run git push" (pbt--output)))
-      (should-not (plist-get (car (plist-get (doom-packages--rollback-read) :commits)) :pushed)))))
+      (should (equal (pbt--pushed-flags) '(nil))))))
+
+(ert-deftest pbt-shell-command-orders-sync-smoke-push ()
+  (let ((doom-emacs-dir "/opt/my dir/emacs/") (doom-user-dir "/home/u/my cfg/"))
+    (let ((cmd (doom-packages-bump-shell-command)))
+      (should (string-match-p "\\`doom sync && DOOM_LITE_CONFIG=/home/u/my\\\\ cfg /opt/my\\\\ dir/emacs/tests/smoke.sh && doom bump --push-pending || " cmd))
+      (should (string-match-p "NOT.+pushed" cmd)))
+    (let ((cmd (doom-packages-bump-shell-command t)))
+      (should-not (string-match-p "smoke\\.sh" cmd))
+      (should (string-match-p "\\`doom sync && doom bump --push-pending ||" cmd)))))

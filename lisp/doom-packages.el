@@ -1042,8 +1042,9 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
                        updates "\n"))))
 
 (defun doom-packages--commit-bump (updates)
-  "Commit the pins UPDATES wrote, one commit per repo; push the doom-lite one.
-Returns a list of (:dir :sha :pushed :files) plists, which is recorded for rollback."
+  "Commit the pins UPDATES wrote, one commit per repo; nothing is pushed here.
+Returns a list of (:dir :sha :pushed :files) plists, which is recorded for rollback.
+Pushing waits for `doom-packages-push-bump', after the bump passed the smoke test."
   (let ((files (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
         groups commits)
     (dolist (file files)
@@ -1057,16 +1058,36 @@ Returns a list of (:dir :sha :pushed :files) plists, which is recorded for rollb
                             "--" group)))
         (unless (zerop (car result))
           (user-error "git commit failed in %s: %s" (abbreviate-file-name top) (cdr result)))
-        (let ((sha (doom-packages--checkout-head top))
-              (pushed nil))
-          (when (doom-packages--own-checkout-p top)
-            (let ((push (doom-packages--user-git top "push")))
-              (if (zerop (car push))
-                  (setq pushed t)
-                (print! (warn "git push failed: %s; the commit is local, run git push in %s")
-                        (cdr push) (abbreviate-file-name top)))))
-          (push (list :dir top :sha sha :pushed pushed :files group) commits))))
+        (push (list :dir top :sha (doom-packages--checkout-head top) :pushed nil :files group)
+              commits)))
     (nreverse commits)))
+
+;;;###autoload
+(defun doom-packages-push-bump ()
+  "Push the doom-lite commit of the last bump, if it is still unpushed.
+Returns non-nil if something was pushed; signals a `user-error' (after warning) if a push failed."
+  (let* ((record (doom-packages--rollback-read))
+         (commits (and (eq (plist-get record :type) 'bump) (plist-get record :commits)))
+         (pending (cl-remove-if-not
+                   (lambda (c) (and (not (plist-get c :pushed)) (doom-packages--own-checkout-p (plist-get c :dir))))
+                   commits))
+         pushed failed)
+    (if (null pending)
+        (print! "No unpushed bump commit to push")
+      (dolist (c pending)
+        (let* ((dir (plist-get c :dir))
+               (push (doom-packages--user-git dir "push")))
+          (if (zerop (car push))
+              (progn (plist-put c :pushed t)
+                     (setq pushed t)
+                     (print! (success "Pushed %s in %s") (doom-packages--abbrev (plist-get c :sha))
+                             (abbreviate-file-name dir)))
+            (setq failed t)
+            (print! (warn "git push failed: %s; the commit is local, run git push in %s")
+                    (cdr push) (abbreviate-file-name dir)))))
+      (when pushed (doom-packages--rollback-save record))
+      (when failed (user-error "The bump commit is not pushed")))
+    pushed))
 
 (defun doom-packages--describe-commits (commits)
   "A short summary such as \"abc1234 in ~/dir (pushed)\" for COMMITS."
@@ -1087,8 +1108,8 @@ Returns a list of (:dir :sha :pushed :files) plists, which is recorded for rollb
 (defun doom-packages-bump (&optional names yes?)
   "Move the pins of NAMES (default: all installed packages) to upstream HEAD.
 Shows what would change and asks first, unless YES? is non-nil.
-Commits the pins it writes (and pushes doom-lite's). Returns non-nil if it wrote pins.
-Does not sync."
+Commits the pins it writes but does not push; see `doom-packages-push-bump'.
+Returns non-nil if it wrote pins. Does not sync."
   (doom-packages--require-git)
   (doom-initialize-packages)
   (pcase-let ((`(,updates ,total ,failed) (doom-packages--bump-plan names)))
@@ -1128,10 +1149,24 @@ Does not sync."
              (list :type 'bump :time (format-time-string "%FT%T%z")
                    :repos (doom-packages--record-repos updates)
                    :commits commits))
-            (print! (success "Bumped %d repos, committed %s; syncing...")
+            (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
                     (length updates) (doom-packages--describe-commits commits)))
           (print! "Restart Emacs and test. If something broke: doom rollback.")
           t)))))
+
+;;;###autoload
+(defun doom-packages-bump-shell-command (&optional skip-smoke)
+  "The shell command to run after a bump: sync, smoke test, then push.
+With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1."
+  (let ((smoke (expand-file-name "tests/smoke.sh" doom-emacs-dir)))
+    (format "doom sync && %sdoom bump --push-pending || { echo %s >&2; exit 1; }"
+            (if skip-smoke
+                ""
+              (format "DOOM_LITE_CONFIG=%s %s && "
+                      (shell-quote-argument (directory-file-name doom-user-dir))
+                      (shell-quote-argument smoke)))
+            (shell-quote-argument
+             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it, or run 'doom rollback'."))))
 
 ;;; ** Rollback
 
