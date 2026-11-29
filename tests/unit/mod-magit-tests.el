@@ -210,7 +210,6 @@
         (should (get-buffer-window buf))))))
 
 (ert-deftest mod-magit/direction-noselect-still-shows-the-buffer-in-an-existing-window ()
-  :expected-result :failed ; the reuse branches only select a window, so with noselect the buffer is never shown
   (mmt--keeping-windows
     (mmt--with-buffers ((buf magit-revision-mode) (old fundamental-mode))
       (let* ((origin (selected-window))
@@ -219,7 +218,21 @@
              (+magit-open-windows-in-direction 'right))
         (set-window-buffer right old)
         (+magit--display-buffer-in-direction buf nil)
-        (should (get-buffer-window buf))))))
+        (should (eq (window-buffer right) buf))
+        (should (eq (selected-window) origin))))))
+
+(ert-deftest mod-magit/direction-noselect-shows-the-buffer-in-the-opposite-window ()
+  (mmt--keeping-windows
+    (mmt--with-buffers ((buf magit-revision-mode) (old fundamental-mode))
+      (let* ((left (selected-window))
+             (right (split-window left nil 'right))
+             (magit-display-buffer-noselect t)
+             (+magit-open-windows-in-direction 'right))
+        (select-window right)
+        (set-window-buffer left old)
+        (+magit--display-buffer-in-direction buf nil)
+        (should (eq (window-buffer left) buf))
+        (should (eq (selected-window) right))))))
 
 ;;; +magit--revertable-buffer-p
 

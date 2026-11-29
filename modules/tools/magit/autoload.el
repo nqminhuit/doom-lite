@@ -73,7 +73,8 @@ switch buffers in one; such a window is left alone and we split instead."
         (origin-window (selected-window)))
     (if-let* ((window (window-in-direction direction))
               ((not (window-dedicated-p window))))
-        (unless magit-display-buffer-noselect
+        (if magit-display-buffer-noselect
+            (set-window-buffer window buffer)
           (select-window window))
       (if-let* ((window (and (not (one-window-p))
                              (window-in-direction
@@ -83,7 +84,8 @@ switch buffers in one; such a window is left alone and we split instead."
                                 ((or `up `above) 'down)
                                 ((or `down `below) 'up)))))
                 ((not (window-dedicated-p window))))
-        (unless magit-display-buffer-noselect
+        (if magit-display-buffer-noselect
+            (set-window-buffer window buffer)
           (select-window window))
         (let ((window (split-window nil nil direction)))
           (when (and (not magit-display-buffer-noselect)
