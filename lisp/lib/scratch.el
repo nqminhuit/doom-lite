@@ -94,6 +94,7 @@ Respects `doom-scratch-initial-major-mode' configuration."
   (let ((content (buffer-substring-no-properties (point-min) (point-max)))
         (point (point))
         (mode major-mode))
+    (make-directory doom-scratch-dir t)
     (with-temp-file
         (expand-file-name (concat (or doom-scratch-current-project
                                       doom-scratch-default-file)
@@ -211,7 +212,7 @@ If passed the prefix ARG, do not restore the last scratch buffer."
   "Deletes a scratch buffer file in `doom-scratch-dir'.
 
 If prefix ARG, delete all persistent scratches."
-  (interactive)
+  (interactive "P")
   (if arg
       (progn
         (delete-directory doom-scratch-dir t)

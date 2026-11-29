@@ -46,7 +46,7 @@ In tty Emacs, messages are suppressed completely."
   "Delete all childframes (and `posframe' frames)."
   (dolist (frame (frame-list))
     (when (or (frame-parameter frame 'posframe-buffer)
-              (frame-parameter nil 'parent-frame))
+              (frame-parameter frame 'parent-frame))
       (let (delete-frame-functions)
         (delete-frame frame))))
   (when (featurep 'posframe)

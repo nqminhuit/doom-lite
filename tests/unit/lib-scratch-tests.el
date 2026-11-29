@@ -192,9 +192,7 @@
         (should (= (point) 5))
         (should (eq major-mode 'emacs-lisp-mode))))))
 
-;; With a fresh data dir and a restore-less open, nothing creates `doom-scratch-dir'.
 (ert-deftest lsc/scratch-buffer-kill-works-when-scratch-dir-is-missing ()
-  :expected-result :failed
   (lsc--with-env
     (with-current-buffer (doom-scratch-buffer t nil lsc--dir)
       (insert "x"))
@@ -380,9 +378,7 @@
       (should (cl-some (lambda (m) (string-prefix-p "Cleared" m)) msgs)))
     (should-not (file-exists-p doom-scratch-dir))))
 
-;; The command's (interactive) has no "P", so C-u can never reach ARG.
 (ert-deftest lsc/delete-persistent-file-prefix-arg-clears-directory-interactively ()
-  :expected-result :failed
   (lsc--with-env
     (lsc--write-saved "a" "A" 1 'text-mode)
     (cl-letf (((symbol-function 'read-file-name) (lambda (&rest _) (lsc--file "nope"))))
