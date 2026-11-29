@@ -1,5 +1,7 @@
 ;;; lang/java/autoload/java.el -*- lexical-binding: t; -*-
 
+(require 'subr-x)
+
 ;; yasnippet defuns
 ;;;###autoload
 (defun +java-current-package ()
@@ -26,13 +28,12 @@ root)."
                    (cl-loop for root in +java-project-package-roots
                             if (and (stringp root)
                                     (locate-dominating-file file-path root))
-                            return (file-name-directory (file-relative-name file-path (expand-file-name root it)))
+                            return (or (file-name-directory (file-relative-name file-path (expand-file-name root it))) "")
                             if (and (integerp root)
                                     (> root 0)
-                                    (let* ((parts (split-string (file-relative-name file-path project-root) "/"))
-                                           (fixed-parts (reverse (nbutlast (reverse parts) root))))
-                                      (when fixed-parts
-                                        (string-join fixed-parts "/"))))
+                                    (let ((parts (nthcdr root (split-string (file-relative-name file-path project-root) "/"))))
+                                      (when parts
+                                        (or (file-name-directory (string-join parts "/")) ""))))
                             return it)))
              (when src-root
                (string-remove-suffix "." (replace-regexp-in-string "/" "." src-root))))))

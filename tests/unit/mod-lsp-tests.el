@@ -36,8 +36,6 @@
 
 ;; Eglot's settings and the global minor mode are restored after the config is evaluated.
 (defvar mlsp--saved-eglot-config nil)
-(defvar mlsp--help-option-existed (boundp 'eglot-auto-display-help-buffer))
-(defvar eglot-auto-display-help-buffer)
 (let ((eglot-events-buffer-config (copy-sequence eglot-events-buffer-config))
       (eglot-sync-connect eglot-sync-connect)
       (eglot-autoshutdown eglot-autoshutdown)
@@ -50,7 +48,6 @@
               :sync eglot-sync-connect
               :autoshutdown eglot-autoshutdown
               :watches eglot-max-file-watches
-              :help (bound-and-true-p eglot-auto-display-help-buffer)
               :indications eglot-code-action-indications
               :popup (cl-some (lambda (e) (and (stringp (car e)) (string-match-p "eglot-help" (car e))))
                               display-buffer-alist))))
@@ -72,7 +69,6 @@
     (should ensured)))
 
 (ert-deftest mod-lsp/lsp-reports-modes-without-a-client ()
-  :expected-result :failed ; eglot--lookup-mode returns ((MODE . ID)) with no contact, so it is always truthy
   (let ((eglot-server-programs '((mlsp-lang-mode "fake-server")))
         ensured msgs)
     (cl-letf (((symbol-function 'eglot-ensure) (lambda () (setq ensured t)))
@@ -195,17 +191,16 @@
   (should (eql (plist-get mlsp--saved-eglot-config :sync) 0))
   (should (plist-get mlsp--saved-eglot-config :autoshutdown))
   (should (= (plist-get mlsp--saved-eglot-config :watches) 5000))
-  (should-not (plist-get mlsp--saved-eglot-config :help))
   (should (equal (plist-get mlsp--saved-eglot-config :indications) '(eldoc-hint)))
   (should (eql (plist-get mlsp--saved-eglot-config :events-size) 0)))
 
 (ert-deftest mod-lsp/config-eglot-options-exist ()
-  :expected-result :failed ; eglot in Emacs 31 has no eglot-auto-display-help-buffer; the setq is dead
-  (should mlsp--help-option-existed))
+  (dolist (opt '(eglot-sync-connect eglot-autoshutdown eglot-max-file-watches
+                 eglot-code-action-indications eglot-events-buffer-config))
+    (should (boundp opt))))
 
 (ert-deftest mod-lsp/config-type-definition-handler-is-defined ()
-  :expected-result :failed ; Emacs 31 eglot names it eglot-find-typeDefinition
-  (should (fboundp 'eglot-find-type-definition)))
+  (should (fboundp 'eglot-find-typeDefinition)))
 
 (ert-deftest mod-lsp/config-adds-a-help-popup-rule ()
   (should (plist-get mlsp--saved-eglot-config :popup)))
@@ -218,7 +213,7 @@
     (should (equal (remq t +lookup-definition-functions) '(xref-find-definitions)))
     (should (equal (remq t +lookup-references-functions) '(xref-find-references)))
     (should (equal (remq t +lookup-implementations-functions) '(eglot-find-implementation)))
-    (should (equal (remq t +lookup-type-definition-functions) '(eglot-find-type-definition)))
+    (should (equal (remq t +lookup-type-definition-functions) '(eglot-find-typeDefinition)))
     (should (equal (remq t +lookup-documentation-functions) '(+eglot-lookup-documentation)))))
 
 (ert-deftest mod-lsp/config-handlers-do-not-apply-outside-managed-buffers ()

@@ -8,9 +8,10 @@
           (or suffix "")
           (if project?
               (concat
-               ":" (or (doom-project-name)
-                       (file-name-nondirectory
-                        (directory-file-name default-directory))))
+               ":" (if (doom-project-root)
+                       (doom-project-name)
+                     (file-name-nondirectory
+                      (directory-file-name default-directory))))
             "")
           (if (fboundp '+workspace-current-name)
               (+workspace-current-name)
@@ -31,11 +32,11 @@ Returns the ghostel buffer."
            confirm-kill-processes
            current-prefix-arg)
       (when arg
-        (let ((buffer (get-buffer buffer-name))
-              (window (get-buffer-window buffer-name)))
+        (let ((buffer (get-buffer ghostel-buffer-name))
+              (window (get-buffer-window ghostel-buffer-name)))
           (when (buffer-live-p buffer)
             (kill-buffer buffer))
-          (when (window-live-p window)
+          (when (and (window-live-p window) (not (one-window-p)))
             (delete-window window))))
       (if-let* ((win (get-buffer-window ghostel-buffer-name)))
           (delete-window win)

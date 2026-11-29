@@ -3,8 +3,6 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'project)
-;; java.el calls `string-remove-suffix' without requiring subr-x; -Q does not preload it.
-(require 'subr-x)
 
 (defconst mjj--root
   (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
@@ -57,8 +55,7 @@
       (should (equal (+java-current-package) "com.x")))))
 
 (ert-deftest mod-java/package-root-dir-without-subpackage-is-empty ()
-  ;; A file directly under the source root gets a user-error instead of the default package.
-  :expected-result :failed
+  ;; A file directly under the source root is in the default package.
   (mjj--with-project root
     (mjj--in-java-file root "src/main/java/Top.java" 'java-mode
       (should (equal (+java-current-package) "")))))
@@ -69,8 +66,6 @@
       (should (equal (+java-current-package) "org.y")))))
 
 (ert-deftest mod-java/package-falls-back-to-integer-depth ()
-  ;; The depth branch keeps the class name ("org.y.Z"); the named-root branch drops it.
-  :expected-result :failed
   (mjj--with-project root
     (mjj--in-java-file root "app/org/y/Z.java" 'java-mode
       (should (equal (+java-current-package) "org.y")))))

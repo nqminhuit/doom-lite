@@ -68,34 +68,43 @@ window that already exists in that direction. It will split otherwise.
 
 Dedicated windows are never reused, since `switch-to-buffer' below cannot
 switch buffers in one; such a window is left alone and we split instead."
-  (let ((direction (or (alist-get 'direction alist)
-                       +magit-open-windows-in-direction))
-        (origin-window (selected-window)))
-    (if-let* ((window (window-in-direction direction))
-              ((not (window-dedicated-p window))))
-        (unless magit-display-buffer-noselect
-          (select-window window))
-      (if-let* ((window (and (not (one-window-p))
-                             (window-in-direction
-                              (pcase direction
-                                (`right 'left)
-                                (`left 'right)
-                                ((or `up `above) 'down)
-                                ((or `down `below) 'up)))))
-                ((not (window-dedicated-p window))))
-        (unless magit-display-buffer-noselect
-          (select-window window))
-        (let ((window (split-window nil nil direction)))
-          (when (and (not magit-display-buffer-noselect)
-                     (memq direction '(right down below)))
-            (select-window window))
-          (display-buffer-record-window 'reuse window buffer)
-          (set-window-buffer window buffer)
-          (set-window-parameter window 'quit-restore (list 'window 'window origin-window buffer))
-          (set-window-prev-buffers window nil))))
-    (unless magit-display-buffer-noselect
+  (let* ((direction (or (alist-get 'direction alist)
+                        +magit-open-windows-in-direction))
+         (origin-window (selected-window))
+         (shown
+          (if-let* ((window (window-in-direction direction))
+                    ((not (window-dedicated-p window))))
+              (+magit--reuse-window window buffer)
+            (if-let* ((window (and (not (one-window-p))
+                                   (window-in-direction
+                                    (pcase direction
+                                      (`right 'left)
+                                      (`left 'right)
+                                      ((or `up `above) 'down)
+                                      ((or `down `below) 'up)))))
+                      ((not (window-dedicated-p window))))
+                (+magit--reuse-window window buffer)
+              (let ((window (split-window nil nil direction)))
+                (when (and (not magit-display-buffer-noselect)
+                           (memq direction '(right down below)))
+                  (select-window window))
+                (display-buffer-record-window 'reuse window buffer)
+                (set-window-buffer window buffer)
+                (set-window-parameter window 'quit-restore (list 'window 'window origin-window buffer))
+                (set-window-prev-buffers window nil)
+                window)))))
+    (if magit-display-buffer-noselect
+        shown
       (switch-to-buffer buffer t t)
       (selected-window))))
+
+(defun +magit--reuse-window (window buffer)
+  "Show BUFFER in existing WINDOW, selecting it unless noselect is set; return WINDOW."
+  (if magit-display-buffer-noselect
+      (progn (display-buffer-record-window 'reuse window buffer)
+             (set-window-buffer window buffer))
+    (select-window window))
+  window)
 
 
 ;;

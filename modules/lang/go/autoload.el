@@ -16,7 +16,7 @@
 
 (defun +go--run-tests (args)
   (let ((cmd (concat "go test -test.v " args)))
-    (setq +go-test-last (concat "cd " default-directory ";" cmd))
+    (setq +go-test-last (concat "cd " (shell-quote-argument default-directory) ";" cmd))
     (+go--spawn cmd)))
 
 ;;;###autoload
@@ -79,6 +79,7 @@
 (defun +go/bench-single ()
   "Run benchmark at point."
   (interactive)
+  (+go--assert-buffer-visiting)
   (if (string-match "_test\\.go" buffer-file-name)
       (save-excursion
         (re-search-backward "^func[ ]+\\(([[:alnum:]]*?[ ]?[*]?[[:alnum:]]+)[ ]+\\)?\\(Benchmark[[:alnum:]_]+\\)(.*)")

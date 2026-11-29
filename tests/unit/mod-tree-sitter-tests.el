@@ -89,8 +89,6 @@
       (fmakunbound 'mts-fake-ts-mode))))
 
 (ert-deftest mod-ts/deferred-cleanup-removes-entry-clobbered-on-load ()
-  ;; The deferred `delete' runs on a stale local copy, so it never touches the live alist.
-  :expected-result :failed
   (mts--isolated
     (let ((entry '("\\.mtsx\\'" . mts-fake-ts-mode)))
       (setq auto-mode-alist (append auto-mode-alist (list entry) (list '("\\.after\\'" . text-mode))))
@@ -106,8 +104,7 @@
         (fmakunbound 'mts-fake-ts-mode)))))
 
 (ert-deftest mod-ts/drops-entry-even-when-it-heads-the-alist ()
-  ;; ts-mode autoloads push their entry at the front, but `delete' on the local copy cannot remove a head.
-  :expected-result :failed
+  ;; ts-mode autoloads push their entry at the front of the alist.
   (mts--isolated
     (push '("\\.mtsx\\'" . mts-fake-ts-mode) auto-mode-alist)
     (fset 'mts-fake-ts-mode #'ignore)

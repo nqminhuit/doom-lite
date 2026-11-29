@@ -7,9 +7,6 @@
   (setq eglot-sync-connect 0
         eglot-autoshutdown t
         eglot-max-file-watches 5000  ; default is 10000
-        ;; NOTE: We disable eglot-auto-display-help-buffer because :select t in
-        ;;   its popup rule causes eglot to steal focus too often.
-        eglot-auto-display-help-buffer nil
         ;; Margin indicator may increase line height due to glyph display
         ;; failures or emoji font height differences; I also think the eldoc
         ;; hint is enough.
@@ -21,7 +18,7 @@
     :definition      #'xref-find-definitions
     :references      #'xref-find-references
     :implementations #'eglot-find-implementation
-    :type-definition #'eglot-find-type-definition
+    :type-definition #'eglot-find-typeDefinition
     :documentation   #'+eglot-lookup-documentation)
 
   ;; PERF: Disable the eglot-events-buffer, so Emacs doesn't churn GC and CPU
