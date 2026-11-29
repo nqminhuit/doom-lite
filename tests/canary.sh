@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Daily canary: bumps pins in a scratch worktree and runs sync, smoke and unit tests there.
-# DOOM_CANARY_REF (default origin/master) picks the ref to test. Never commits or pushes, and never touches ~/.config/doom-lite, this checkout or the config repo.
+# DOOM_CANARY_REF (default origin/master) picks the ref to test.
+# Never commits or pushes; only reads ~/.config/doom-lite, and never touches this checkout or the config repo.
 # Exit: 0 ok or nothing to bump, 1 a step failed, 2 refused to run.
 set -uo pipefail
 
@@ -56,6 +57,11 @@ fail() { finish "fail $TODAY $1 $LOG" 1 "FAILED at step $1 (log: $LOG)"; }
 git -C "$dir" fetch -q origin >>"$LOG" 2>&1 || fail fetch
 git -C "$dir" reset -q --hard "$REF" >>"$LOG" 2>&1 || fail reset
 git -C "$dir" clean -qfd -e .local >>"$LOG" 2>&1 || fail clean
+
+# Grammars are installed by hand (an interactive prompt), so smoke would fail on a fresh .local; copy them read-only from the live install.
+if [[ -d $LIVE/.local/etc/tree-sitter ]]; then
+  mkdir -p "$dir/.local/etc/tree-sitter" && cp -n "$LIVE"/.local/etc/tree-sitter/* "$dir/.local/etc/tree-sitter/" 2>/dev/null
+fi
 
 export EMACSDIR="$dir/" DOOMDIR="${CONFIG%/}/" DOOM_LITE_CONFIG="$CONFIG"
 unset DOOMLOCALDIR DOOMPROFILE

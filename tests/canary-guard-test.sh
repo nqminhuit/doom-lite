@@ -10,7 +10,7 @@ export HOME=$TMP/home GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
   GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 mkdir -p "$HOME/.config/doom-lite" "$TMP/stubs" "$TMP/cfg"
 touch "$TMP/cfg/init.el"
-unset DOOM_CANARY_DIR XDG_STATE_HOME
+unset DOOM_CANARY_DIR DOOM_CANARY_REF XDG_STATE_HOME
 export DOOM_LITE_CONFIG=$TMP/cfg XDG_STATE_HOME=$TMP/state
 
 # shellcheck disable=SC2016  # the stub must expand its own variables
@@ -81,9 +81,12 @@ check "live smoke daemon refused" 2 "already live" STUB_LIVE=1 STUB_DOOM=ok
 check "missing config refused" 2 "no init.el" DOOM_LITE_CONFIG="$TMP/nocfg" STUB_DOOM=ok
 expect "refusals created no worktree" test ! -e "$dir"
 
+mkdir -p "$HOME/.config/doom-lite/.local/etc/tree-sitter"
+touch "$HOME/.config/doom-lite/.local/etc/tree-sitter/libtree-sitter-go.so"
 check "ok run" 0 "2 repos updated" STUB_DOOM=ok
 status_is "ok $today 2 updated"
 expect "worktree created" test -f "$dir/.git"
+expect "grammars are seeded from the live install" test -e "$dir/.local/etc/tree-sitter/libtree-sitter-go.so"
 mkdir -p "$dir/.local" && touch "$dir/.local/keep" "$dir/junk"
 check "no-updates run" 0 "no updates" STUB_DOOM=none
 status_is "no-updates $today"
