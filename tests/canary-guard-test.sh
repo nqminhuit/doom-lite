@@ -88,6 +88,9 @@ check "ok run" 0 "2 repos updated" STUB_DOOM=ok
 status_is "ok $today 2 updated"
 expect "worktree created" test -f "$dir/.git"
 expect "grammars are seeded from the live install" test -e "$dir/.local/etc/tree-sitter/libtree-sitter-go.so"
+mkdir "$TMP/grammars" && touch "$TMP/grammars/libtree-sitter-java.so"
+check "grammars dir run" 0 "no updates" STUB_DOOM=none DOOM_CANARY_GRAMMARS="$TMP/grammars"
+expect "grammars are copied from DOOM_CANARY_GRAMMARS" test -e "$dir/.local/etc/tree-sitter/libtree-sitter-java.so"
 check "default config run" 0 "no updates" STUB_DOOM=cfg STUB_OUT="$TMP/doomdir"
 expect "default config is the worktree's own" test "$(cat "$TMP/doomdir")" = "$dir/config/"
 mkdir -p "$dir/.local" && touch "$dir/.local/keep" "$dir/junk"
@@ -99,7 +102,7 @@ check "smoke failure" 1 "FAILED at step smoke" STUB_DOOM=smoke
 status_is "fail $today smoke $state/$today.log"
 check "bump failure" 1 "FAILED at step bump" STUB_DOOM=bump
 status_is "fail $today bump $state/$today.log"
-expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 5
+expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 6
 
 for i in $(seq -w 1 35); do : >"$state/2020-01-$i.log"; done
 check "run after old logs" 0 "no updates" STUB_DOOM=none
