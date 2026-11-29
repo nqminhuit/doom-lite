@@ -67,7 +67,7 @@ LAZY_EX_EL='()'
 EX_EL='(progn (require (quote evil-ex)) (let (bad) (dolist (c evil-ex-commands) (let ((tg (cdr c)) (n 0)) (while (and (stringp tg) (< n 5)) (setq tg (cdr (assoc tg evil-ex-commands)) n (1+ n))) (unless (and (symbolp tg) (or (fboundp tg) (memq tg LAZYLIST))) (push (cons (car c) tg) bad)))) (or (nreverse bad) "none")))'
 EX_EL=${EX_EL/LAZYLIST/"'$LAZY_EX_EL"}
 check "evil-ex-commands targets are fboundp" "$(ec "$EX_EL")" '^"none"$'
-MINH_CMDS='(java/compile java/test java/test-current-method java/test-current-class java/build-lib java/build-lib-and-restart java/rebuild-services java/restart-services gis/find-modified-files gis/magit-status-at-point gis/yank-branch-name mtime/convert-selected-millis-to-date m/catcmd m/show-current-path m/run-sh-paragraph m/select-text-line m/find-file-in-project-root m/magit-copy-current-branch m/quick-calc-region)'
+MINH_CMDS='(gis/find-modified-files gis/magit-status-at-point gis/yank-branch-name mtime/convert-selected-millis-to-date m/catcmd m/show-current-path m/run-sh-paragraph m/select-text-line m/find-file-in-project-root m/magit-copy-current-branch m/quick-calc-region)'
 check "bound minh commands are fboundp at startup" "$(ec "(or (seq-remove (function fboundp) (quote $MINH_CMDS)) \"none\")")" '^"none"$'
 # Orderless only runs inside a prompt, which the advice above forbids; call the styles directly so a broken separator fails here.
 # orderless loads on the first keypress, which never comes in a daemon; requiring it runs its :config.

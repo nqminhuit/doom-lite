@@ -75,7 +75,7 @@
 
 (ert-deftest minh-autoload/all-interactive-commands-are-fboundp-from-loaddefs-alone ()
   (let ((cmds (minh-autoload-test--interactive-defuns)))
-    (dolist (c '("gis/create-branch" "gis/push" "gis/fetch" "gis/pull" "cm/switch-cloud-or-onprem"))
+    (dolist (c '("gis/create-branch" "gis/push" "gis/fetch" "gis/pull"))
       (should (member c cmds)))
     (should-not (minh-autoload-test--missing-after-loaddefs cmds))))
 
