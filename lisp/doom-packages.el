@@ -482,7 +482,10 @@ Some packages add hooks to it from their autoloads that load their dependencies.
 (defun doom-packages--generate-autoloads (package)
   "Write <package>-autoloads.el from the top-level .el files in PACKAGE's build dir."
   (require 'loaddefs-gen)
-  ;; loaddefs-gen loads a file to expand an autoloaded macro form (e.g. `transient-define-prefix'); without the build dir on the `load-path' a cold sync copies the form verbatim and startup then fails.
+  ;; loaddefs-gen loads the file to expand autoloaded macros (transient-define-prefix); it needs the build dir on `load-path'
+  ;; and readable .el.gz sources (Nix Emacs), else the form is copied verbatim and startup hits a void function.
+  (require 'jka-compr)
+  (auto-compression-mode 1)
   (let ((autoload-compute-prefixes nil)
         (load-path (cons (directory-file-name (doom-packages--build-dir package)) load-path)))
     (quiet! (loaddefs-generate (doom-packages--build-dir package)
