@@ -105,7 +105,8 @@ pre-Emacs 31."
     ((:lang . markdown) markdown markdown-inline)
     ((:lang . yaml) yaml))
   "Alist of (MODULE-KEY . GRAMMARS) the module's ts-modes need.
-Must list every grammar the module's `set-tree-sitter!' calls and ts-modes use; a unit test enforces the `set-tree-sitter!' part.")
+Must list every grammar the module's `set-tree-sitter!' calls and ts-modes
+use; a unit test enforces the `set-tree-sitter!' part.")
 
 ;;;###autoload
 (defun +tree-sitter-missing-grammars (&optional extra-dirs)
