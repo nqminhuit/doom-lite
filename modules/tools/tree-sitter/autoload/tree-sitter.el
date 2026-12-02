@@ -94,8 +94,6 @@ pre-Emacs 31."
     (user-error "No tree-sitter parsers are active in this buffer; are the grammars properly installed?"))
   (message "Tree-sitter is functioning in this buffer!"))
 
-;;; tree-sitter.el ends here
-
 ;;;###autoload
 (defconst +tree-sitter-module-grammars
   '(((:lang . java) java doxygen)
@@ -114,6 +112,8 @@ use; a unit test enforces the `set-tree-sitter!' part.")
 EXTRA-DIRS are searched in addition to `treesit-extra-load-path'."
   (let ((treesit-extra-load-path (append extra-dirs treesit-extra-load-path)))
     (cl-loop for (key . langs) in +tree-sitter-module-grammars
-             when (doom-module-active-p (car key) (cdr key))
-             for missing = (cl-remove-if #'treesit-language-available-p langs)
+             for missing = (and (doom-module-active-p (car key) (cdr key))
+                                (cl-remove-if #'treesit-language-available-p langs))
              when missing collect (cons key missing))))
+
+;;; tree-sitter.el ends here
