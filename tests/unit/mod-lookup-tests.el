@@ -276,6 +276,24 @@
             (should-not mlt--calls)))
       (delete-file file))))
 
+(ert-deftest mod-lookup/file-refuses-the-current-file-despite-atime-changes ()
+  ;; Each stat returns a new atime, as when another process reads the file between stats.
+  (let ((file (make-temp-file "mlt-file"))
+        (orig (symbol-function 'file-attributes))
+        (tick 0))
+    (unwind-protect
+        (cl-letf (((symbol-function 'file-attributes)
+                   (lambda (&rest args)
+                     (let ((attrs (apply orig args)))
+                       (when attrs (setf (nth 4 attrs) (list 0 (cl-incf tick) 0 0)))
+                       attrs))))
+          (mlt--with-buffer
+            (setq buffer-file-name file)
+            (let ((+lookup-file-functions '(mlt--h-ok)))
+              (should-error (+lookup/file file) :type 'user-error)
+              (should-not mlt--calls))))
+      (delete-file file))))
+
 (ert-deftest mod-lookup/file-dispatches-with-nil-path ()
   (mlt--with-buffer
     (let ((+lookup-file-functions '(mlt--h-nil mlt--h-ok)))
