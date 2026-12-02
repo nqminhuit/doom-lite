@@ -4,7 +4,7 @@
 (require 'cl-lib)
 (require 'treesit)
 
-(defconst ig-languages '(java doxygen go gomod gowork json yaml markdown markdown-inline)
+(defconst ig-languages '(java go gomod gowork json yaml markdown markdown-inline)
   "Grammars the smoke test and enabled modules load on startup.")
 
 (defconst ig-config

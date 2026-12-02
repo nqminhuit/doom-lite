@@ -96,7 +96,7 @@ pre-Emacs 31."
 
 ;;;###autoload
 (defconst +tree-sitter-module-grammars
-  '(((:lang . java) java doxygen)
+  '(((:lang . java) java)
     ((:lang . go) go gomod gowork)
     ((:lang . javascript) javascript jsdoc typescript tsx)
     ((:lang . json) json)

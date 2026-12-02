@@ -157,9 +157,9 @@
     (+tree-sitter-missing-grammars)))
 
 (ert-deftest mod-ts/missing-grammars-reports-enabled-modules-only ()
-  (should (equal (mts--missing (lambda (key) (member key '((:lang . java) (:lang . yaml))))
-                               (lambda (lang) (not (eq lang 'doxygen))))
-                 '(((:lang . java) doxygen)))))
+  (should (equal (mts--missing (lambda (key) (member key '((:lang . go) (:lang . yaml))))
+                               (lambda (lang) (not (eq lang 'gowork))))
+                 '(((:lang . go) gowork)))))
 
 (ert-deftest mod-ts/missing-grammars-nil-when-all-present ()
   (should-not (mts--missing (lambda (_key) t) (lambda (_lang) t))))
@@ -171,7 +171,7 @@
   ;; A disabled module must not inherit the previous module's missing list.
   (should (equal (mts--missing (lambda (key) (member key '((:lang . java) (:lang . go) (:lang . yaml))))
                                (lambda (lang) (memq lang '(java go yaml))))
-                 '(((:lang . java) doxygen) ((:lang . go) gomod gowork)))))
+                 '(((:lang . go) gomod gowork)))))
 
 (ert-deftest mod-ts/missing-grammars-searches-extra-dirs ()
   (let ((treesit-extra-load-path nil))
