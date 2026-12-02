@@ -1067,29 +1067,77 @@ Pushing waits for `doom-packages-push-bump', after the bump passed the smoke tes
               commits)))
     (nreverse commits)))
 
+(defun doom-packages--in-head-p (dir sha)
+  "Non-nil if commit SHA is an ancestor of HEAD in DIR."
+  (zerop (car (doom-packages--git dir "merge-base" "--is-ancestor" sha "HEAD"))))
+
+(defun doom-packages--patch-ids (dir &rest args)
+  "Pipe the output of git ARGS in DIR through `git patch-id --stable'.
+Returns (PATCH-ID . COMMIT) pairs in output order, or nil if either git fails."
+  (let ((default-directory (file-name-as-directory dir))
+        (coding-system-for-read 'no-conversion)
+        (coding-system-for-write 'no-conversion))
+    (doom-packages--with-git-env
+      (with-temp-buffer
+        (when (and (zerop (apply #'call-process "git" nil t nil args))
+                   (zerop (call-process-region (point-min) (point-max) "git" t t nil
+                                               "patch-id" "--stable")))
+          (mapcar (lambda (line) (let ((parts (split-string line))) (cons (car parts) (cadr parts))))
+                  (split-string (buffer-string) "\n" t)))))))
+
+(defun doom-packages--relocate-bump-commits (record)
+  "Re-point the bump commits of RECORD that a rebase rewrote at their new SHAs.
+Updates RECORD in place and returns non-nil if any commit changed."
+  (let (changed)
+    (when (eq (plist-get record :type) 'bump)
+      (dolist (c (plist-get record :commits))
+        (let ((dir (plist-get c :dir))
+              (sha (plist-get c :sha)))
+          (when (and (file-directory-p dir) (not (doom-packages--in-head-p dir sha)))
+            (let* ((fork (doom-packages--git dir "merge-base" sha "HEAD"))
+                   (old-id (and (zerop (car fork))
+                                (caar (doom-packages--patch-ids dir "show" sha))))
+                   ;; Newest match wins: a bump/revert/re-bump history repeats patches.
+                   (new (and old-id
+                             (cdr (assoc old-id (doom-packages--patch-ids
+                                                 dir "log" "-p" (format "%s..HEAD" (cdr fork))))))))
+              (when new
+                (print! "Bump commit %s was rebased as %s in %s"
+                        (doom-packages--abbrev sha) (doom-packages--abbrev new)
+                        (abbreviate-file-name dir))
+                (plist-put c :sha new)
+                (setq changed t)))))))
+    changed))
+
 ;;;###autoload
 (defun doom-packages-push-bump ()
   "Push the doom-lite commit of the last bump, if it is still unpushed.
 Returns non-nil if something was pushed; signals a `user-error' (after warning) if a push failed."
   (let* ((record (doom-packages--rollback-read))
+         (relocated (doom-packages--relocate-bump-commits record))
          (commits (and (eq (plist-get record :type) 'bump) (plist-get record :commits)))
          (pending (cl-remove-if-not
                    (lambda (c) (and (not (plist-get c :pushed)) (doom-packages--own-checkout-p (plist-get c :dir))))
                    commits))
          pushed failed)
+    (when relocated (doom-packages--rollback-save record))
     (if (null pending)
         (print! "No unpushed bump commit to push")
       (dolist (c pending)
-        (let* ((dir (plist-get c :dir))
-               (push (doom-packages--user-git dir "push")))
-          (if (zerop (car push))
-              (progn (plist-put c :pushed t)
-                     (setq pushed t)
-                     (print! (success "Pushed %s in %s") (doom-packages--abbrev (plist-get c :sha))
-                             (abbreviate-file-name dir)))
-            (setq failed t)
-            (print! (warn "git push failed: %s; the commit is local, run git push in %s")
-                    (cdr push) (abbreviate-file-name dir)))))
+        (let ((dir (plist-get c :dir)))
+          (if (not (doom-packages--in-head-p dir (plist-get c :sha)))
+              (progn (setq failed t)
+                     (print! (warn "Bump commit %s is no longer in %s's history; not pushing. Run git push there yourself if that's intended")
+                             (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir)))
+            (let ((push (doom-packages--user-git dir "push")))
+              (if (zerop (car push))
+                  (progn (plist-put c :pushed t)
+                         (setq pushed t)
+                         (print! (success "Pushed %s in %s") (doom-packages--abbrev (plist-get c :sha))
+                                 (abbreviate-file-name dir)))
+                (setq failed t)
+                (print! (warn "git push failed: %s; the commit is local, run git push in %s")
+                        (cdr push) (abbreviate-file-name dir)))))))
       (when pushed (doom-packages--rollback-save record))
       (when failed (user-error "The bump commit is not pushed")))
     pushed))
@@ -1281,9 +1329,7 @@ Does nothing if HEAD did not move, so an earlier record stays."
     ((and 'bump (guard (plist-get record :commits)))
      (dolist (c (plist-get record :commits))
        (let ((dir (plist-get c :dir)))
-         (unless (and (file-directory-p dir)
-                      (zerop (car (doom-packages--git dir "merge-base" "--is-ancestor"
-                                                      (plist-get c :sha) "HEAD"))))
+         (unless (and (file-directory-p dir) (doom-packages--in-head-p dir (plist-get c :sha)))
            (user-error "Commit %s is no longer in %s's history"
                        (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir)))
          (when-let* ((dirty (cl-remove-if
@@ -1436,6 +1482,8 @@ Returns non-nil if it rolled back (the caller then syncs)."
   (let ((record (doom-packages--rollback-read)))
     (if (null record)
         (progn (print! "Nothing to roll back") nil)
+      (when (doom-packages--relocate-bump-commits record)
+        (doom-packages--rollback-save record))
       (doom-packages--rollback-preflight record)
       (doom-packages--rollback-describe record)
       (when (or yes? (y-or-n-p (format! "  %s" "Roll back?")))
