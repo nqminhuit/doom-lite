@@ -382,7 +382,8 @@ Otherwise, falls back on `find-file-at-point'."
   (interactive)
   (cond ((and path
               buffer-file-name
-              (file-equal-p path buffer-file-name)
+              ;; Not `file-equal-p': it compares atimes, which can change between its two stats.
+              (string= (file-truename path) (file-truename buffer-file-name))
               (user-error "Already here")))
 
         ((+lookup--jump-to :file path))
