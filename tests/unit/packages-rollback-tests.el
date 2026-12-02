@@ -196,3 +196,15 @@
             (head (doom-packages--checkout-head clone)))
         (doom-packages-record-up clone head head)
         (should (equal (doom-packages--rollback-read) before))))))
+
+(ert-deftest prt-rollback-after-rebase-reverts-relocated-commit ()
+  (prt--with-env
+    (let ((emacs (concat pbt--root "emacs/")))
+      (pbt--commit "a")
+      (pbt--write pbt--module-file (pbt--decl 'a))
+      (let ((before (pbt--slurp pbt--module-file)))
+        (should (pbt--bump nil t))
+        (pbt--rebase-onto-upstream-move emacs)
+        (should (prt--rollback t))
+        (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Revert \"Bump a\""))
+        (should (equal (pbt--slurp pbt--module-file) before))))))
