@@ -432,3 +432,85 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
     (let ((cmd (doom-packages-bump-shell-command t)))
       (should-not (string-match-p "smoke\\.sh" cmd))
       (should (string-match-p "\\`doom sync && doom bump --push-pending ||" cmd)))))
+
+;;; Rebased bump commits
+
+(defun pbt--rebase-onto-upstream-move (emacs)
+  "Push an unrelated commit to EMACS's remote, then `git pull --rebase' EMACS onto it."
+  (let ((other (concat pbt--root "other/")))
+    (pbt--git pbt--root "clone" "--quiet" "-b" "main" (pbt--remote-of emacs) other)
+    (pbt--write (concat other "unrelated.txt") "x\n")
+    (pbt--git other "add" "-A")
+    (pbt--git other "commit" "--quiet" "-m" "Unrelated")
+    (pbt--git other "push" "--quiet" "origin" "main")
+    (pbt--git emacs "pull" "--rebase" "--quiet")))
+
+(defun pbt--first-bump-sha ()
+  (plist-get (car (plist-get (doom-packages--rollback-read) :commits)) :sha))
+
+(ert-deftest pbt-push-bump-after-rebase-pushes-and-updates-sha ()
+  (pbt--with-env
+    (let* ((doom-state-dir (concat pbt--root "state/")) (emacs (pbt--bump-a))
+           (old (pbt--first-bump-sha)))
+      (pbt--rebase-onto-upstream-move emacs)
+      (should (doom-packages-push-bump))
+      (let ((new (pbt--head emacs)))
+        (should-not (equal new old))
+        (should (equal (pbt--remote-head emacs) new))
+        (should (equal (pbt--first-bump-sha) new))
+        (should (equal (pbt--pushed-flags) '(t)))
+        (should (string-match-p (format "Bump commit %s was rebased as %s"
+                                        (substring old 0 7) (substring new 0 7))
+                                (pbt--output)))
+        (should (string-match-p (format "Pushed %s" (substring new 0 7)) (pbt--output)))
+        (should-not (string-match-p (format "Pushed %s" (substring old 0 7)) (pbt--output)))))))
+
+(ert-deftest pbt-push-bump-refuses-dropped-commit ()
+  (pbt--with-env
+    (let* ((doom-state-dir (concat pbt--root "state/")) (emacs (pbt--bump-a)))
+      (pbt--git emacs "reset" "--hard" "--quiet" "HEAD~1")
+      (let ((remote (pbt--remote-head emacs)))
+        (should-error (doom-packages-push-bump) :type 'user-error)
+        (should (equal (pbt--remote-head emacs) remote))
+        (should (string-match-p "no longer in" (pbt--output)))
+        (should (equal (pbt--pushed-flags) '(nil)))))))
+
+(ert-deftest pbt-relocate-picks-newest-identical-patch ()
+  (pbt--with-env
+    (let ((emacs (concat pbt--root "emacs/")))
+      (pbt--write pbt--module-file (pbt--decl 'a))
+      (pbt--prepare pbt--module-file)
+      (cl-flet ((set-x (value msg)
+                  (pbt--write (concat emacs "x.txt") (concat value "\n"))
+                  (pbt--git emacs "add" "-A")
+                  (pbt--git emacs "commit" "--quiet" "-m" msg)
+                  (pbt--head emacs)))
+        (set-x "v0" "x0")
+        (let* ((old (set-x "v1" "change"))
+               (_ (pbt--git emacs "reset" "--hard" "--quiet" "HEAD~1"))
+               (_ (set-x "v1" "change again"))
+               (_ (set-x "v0" "revert change"))
+               (newest (set-x "v1" "change once more"))
+               (record (list :type 'bump
+                             :commits (list (list :dir emacs :sha old :pushed nil :files nil)))))
+          (should (doom-packages--relocate-bump-commits record))
+          (should (equal (plist-get (car (plist-get record :commits)) :sha) newest)))))))
+
+(ert-deftest pbt-relocate-is-noop-when-nothing-rebased ()
+  (pbt--with-env
+    (let* ((doom-state-dir (concat pbt--root "state/")) (emacs (pbt--bump-a))
+           (record (doom-packages--rollback-read))
+           (old (pbt--first-bump-sha)))
+      (should-not (doom-packages--relocate-bump-commits record))
+      (should (equal (pbt--first-bump-sha) old))
+      (should (equal old (pbt--head emacs)))
+      (should-not (string-match-p "rebased" (pbt--output))))))
+
+(ert-deftest pbt-relocate-skips-commit-whose-dir-is-gone ()
+  (pbt--with-env
+    (let ((record (list :type 'bump
+                        :commits (list (list :dir (concat pbt--root "gone/") :sha pbt-old
+                                             :pushed nil :files nil)))))
+      (should-not (doom-packages--relocate-bump-commits record))
+      (should (equal (plist-get (car (plist-get record :commits)) :sha) pbt-old))
+      (should (equal (pbt--output) "")))))
