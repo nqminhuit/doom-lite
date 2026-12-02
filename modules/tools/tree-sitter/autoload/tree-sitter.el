@@ -94,4 +94,26 @@ pre-Emacs 31."
     (user-error "No tree-sitter parsers are active in this buffer; are the grammars properly installed?"))
   (message "Tree-sitter is functioning in this buffer!"))
 
+;;;###autoload
+(defconst +tree-sitter-module-grammars
+  '(((:lang . java) java)
+    ((:lang . go) go gomod gowork)
+    ((:lang . javascript) javascript jsdoc typescript tsx)
+    ((:lang . json) json)
+    ((:lang . markdown) markdown markdown-inline)
+    ((:lang . yaml) yaml))
+  "Alist of (MODULE-KEY . GRAMMARS) the module's ts-modes need.
+Must list every grammar the module's `set-tree-sitter!' calls and ts-modes
+use; a unit test enforces the `set-tree-sitter!' part.")
+
+;;;###autoload
+(defun +tree-sitter-missing-grammars (&optional extra-dirs)
+  "Return ((MODULE-KEY . MISSING-LANGS) ...) for enabled modules lacking grammars.
+EXTRA-DIRS are searched in addition to `treesit-extra-load-path'."
+  (let ((treesit-extra-load-path (append extra-dirs treesit-extra-load-path)))
+    (cl-loop for (key . langs) in +tree-sitter-module-grammars
+             for missing = (and (doom-module-active-p (car key) (cdr key))
+                                (cl-remove-if #'treesit-language-available-p langs))
+             when missing collect (cons key missing))))
+
 ;;; tree-sitter.el ends here

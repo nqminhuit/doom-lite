@@ -148,4 +148,80 @@
 (ert-deftest mod-ts/prompts-for-grammars-by-default ()
   (should (eq treesit-auto-install-grammar 'ask)))
 
+(defun mts--missing (active-p available-p)
+  "Run `+tree-sitter-missing-grammars' with module activity and grammar availability stubbed."
+  (cl-letf (((symbol-function 'doom-module-active-p)
+             (lambda (group name &optional _flags) (funcall active-p (cons group name))))
+            ((symbol-function 'treesit-language-available-p)
+             (lambda (lang) (funcall available-p lang))))
+    (+tree-sitter-missing-grammars)))
+
+(ert-deftest mod-ts/missing-grammars-reports-enabled-modules-only ()
+  (should (equal (mts--missing (lambda (key) (member key '((:lang . go) (:lang . yaml))))
+                               (lambda (lang) (not (eq lang 'gowork))))
+                 '(((:lang . go) gowork)))))
+
+(ert-deftest mod-ts/missing-grammars-nil-when-all-present ()
+  (should-not (mts--missing (lambda (_key) t) (lambda (_lang) t))))
+
+(ert-deftest mod-ts/missing-grammars-ignores-disabled-modules ()
+  (should-not (mts--missing (lambda (_key) nil) (lambda (_lang) nil))))
+
+(ert-deftest mod-ts/missing-grammars-no-state-leak-across-modules ()
+  ;; A disabled module must not inherit the previous module's missing list.
+  (should (equal (mts--missing (lambda (key) (member key '((:lang . java) (:lang . go) (:lang . yaml))))
+                               (lambda (lang) (memq lang '(java go yaml))))
+                 '(((:lang . go) gomod gowork)))))
+
+(ert-deftest mod-ts/missing-grammars-searches-extra-dirs ()
+  (let ((treesit-extra-load-path nil))
+    (cl-letf (((symbol-function 'doom-module-active-p)
+               (lambda (group name &optional _flags) (equal (cons group name) '(:lang . yaml))))
+              ((symbol-function 'treesit-language-available-p)
+               (lambda (_lang) (and (member "/fake/dir" treesit-extra-load-path) t))))
+      (should-not (+tree-sitter-missing-grammars '("/fake/dir")))
+      (should (equal (+tree-sitter-missing-grammars) '(((:lang . yaml) yaml)))))))
+
+(defun mts--tree-sitter-recipes (file)
+  "Return the RECIPES argument of every `set-tree-sitter!' call in FILE, one per call."
+  (let ((found nil))
+    (cl-labels ((walk (form)
+                  (when (consp form)
+                    (when (eq (car form) 'set-tree-sitter!)
+                      (push (nth 3 form) found))
+                    (let ((tail form))
+                      (while (consp tail)
+                        (walk (car tail))
+                        (setq tail (cdr tail)))))))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (goto-char (point-min))
+        (condition-case nil
+            (while t (walk (read (current-buffer))))
+          (end-of-file nil))))
+    found))
+
+(defun mts--recipe-grammars (recipes)
+  "Return the grammar symbols named by RECIPES (a symbol, a list, or an alist)."
+  (let ((r (if (eq (car-safe recipes) 'quote) (cadr recipes) recipes)))
+    (cond ((null r) nil)
+          ((symbolp r) (list r))
+          (t (mapcar (lambda (e) (if (consp e) (car e) e)) r)))))
+
+(ert-deftest mod-ts/module-grammars-cover-set-tree-sitter-calls ()
+  (let ((offenders nil) (calls 0))
+    (dolist (file (file-expand-wildcards (expand-file-name "modules/*/*/config.el" mts--root)))
+      (let* ((parts (split-string (file-relative-name file (expand-file-name "modules" mts--root)) "/"))
+             (key (cons (intern (concat ":" (nth 0 parts))) (intern (nth 1 parts))))
+             (declared (cdr (assoc key +tree-sitter-module-grammars))))
+        (dolist (recipes (mts--tree-sitter-recipes file))
+          (cl-incf calls)
+          (dolist (grammar (mts--recipe-grammars recipes))
+            (unless (memq grammar declared)
+              (push (format "%s needs grammar %s" key grammar) offenders))))))
+    (should (> calls 0))
+    (when offenders
+      (ert-fail (format "Grammars used by set-tree-sitter! but missing from +tree-sitter-module-grammars: %s"
+                        (string-join (nreverse offenders) "; "))))))
+
 ;;; mod-tree-sitter-tests.el ends here

@@ -1095,13 +1095,10 @@ Returns non-nil if something was pushed; signals a `user-error' (after warning) 
     pushed))
 
 (defun doom-packages--describe-commits (commits)
-  "A short summary such as \"abc1234 in ~/dir (pushed)\" for COMMITS."
+  "A short summary such as \"abc1234 in ~/dir\" for COMMITS."
   (mapconcat (lambda (c)
-               (format "%s in %s (%s)" (doom-packages--abbrev (plist-get c :sha))
-                       (abbreviate-file-name (plist-get c :dir))
-                       (cond ((plist-get c :pushed) "pushed")
-                             ((doom-packages--own-checkout-p (plist-get c :dir)) "push failed")
-                             (t "not pushed"))))
+               (format "%s in %s" (doom-packages--abbrev (plist-get c :sha))
+                       (abbreviate-file-name (plist-get c :dir))))
              commits ", "))
 
 (defun doom-packages--short-path (file)

@@ -295,12 +295,19 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
         (should (equal (pbt--git cfg "log" "-1" "--format=%s") "Bump c"))
         (should (equal (pbt--remote-head cfg) cfg-remote))
         (should-not (equal (pbt--head cfg) cfg-remote))
-        (should (string-match-p "(not pushed)" (pbt--output)))
+        (should (string-match-p "not pushed yet" (pbt--output)))
+        (should-not (string-match-p "push failed" (pbt--output)))
         (let ((commits (plist-get (doom-packages--rollback-read) :commits)))
           (should (= 2 (length commits)))
           (dolist (c commits)
             (should-not (plist-get c :pushed)))
           (should-not (plist-get (doom-packages--rollback-read) :files)))))))
+
+(ert-deftest pbt-describe-commits-has-no-push-status ()
+  (should (equal (doom-packages--describe-commits
+                  (list (list :dir "/tmp/x/" :sha "abc1234def0" :pushed nil)
+                        (list :dir doom-emacs-dir :sha "1234567abc0" :pushed t)))
+                 (format "abc1234 in /tmp/x/, 1234567 in %s" (abbreviate-file-name doom-emacs-dir)))))
 
 (ert-deftest pbt-multi-package-subject ()
   (pbt--with-env
