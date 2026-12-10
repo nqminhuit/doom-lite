@@ -94,12 +94,13 @@ package's name as a symbol, and whose CDR is the plist supplied to its
 (defun doom-packages--repos-dir (&optional repo)
   (file-name-concat (doom-packages--dir) "repos" repo))
 
-(defun doom-packages--build-root ()
+;;;###autoload
+(defun doom-packages-build-root ()
   "The build root for this Emacs version, with a trailing slash."
   (file-name-concat (doom-packages--dir) (format "build-%s" emacs-version) ""))
 
 (defun doom-packages--build-dir (package)
-  (file-name-concat (doom-packages--build-root) (format "%s" package)))
+  (file-name-concat (doom-packages-build-root) (format "%s" package)))
 
 (defun doom-packages--autoloads-file (package)
   (file-name-concat (doom-packages--build-dir package)
@@ -121,7 +122,8 @@ package's name as a symbol, and whose CDR is the plist supplied to its
            unless (or (plist-get plist :ignore) (plist-get plist :disable))
            collect name))
 
-(defun doom-packages--check-built ()
+;;;###autoload
+(defun doom-packages-check-built ()
   (dolist (name (doom-packages--installed))
     (unless (file-directory-p (doom-packages--build-dir name))
       (user-error "Package state is incomplete. Run 'doom sync' first"))))
@@ -678,12 +680,12 @@ the files that failed to compile or generate."
 (defun doom-packages--read-state ()
   (ignore-errors
     (with-temp-buffer
-      (insert-file-contents (file-name-concat (doom-packages--build-root) doom-packages--state-file))
+      (insert-file-contents (file-name-concat (doom-packages-build-root) doom-packages--state-file))
       (read (current-buffer)))))
 
 (defun doom-packages--write-state (state)
-  (make-directory (doom-packages--build-root) t)
-  (with-temp-file (file-name-concat (doom-packages--build-root) doom-packages--state-file)
+  (make-directory (doom-packages-build-root) t)
+  (with-temp-file (file-name-concat (doom-packages-build-root) doom-packages--state-file)
     (let ((print-length nil) (print-level nil))
       (insert ";; -*- lisp-data -*-\n")
       (prin1 state (current-buffer))
@@ -900,7 +902,8 @@ keys."
 (defun doom-packages--abbrev (commit)
   (substring commit 0 7))
 
-(defun doom-packages--active-install-p ()
+;;;###autoload
+(defun doom-packages-active-install-p ()
   "Non-nil if `doom-emacs-dir' is the directory a plain `emacs' loads Doom from.
 Mirrors Emacs's startup choice: ~/.emacs.d if it exists, else $XDG_CONFIG_HOME/emacs."
   (let* ((legacy (expand-file-name "~/.emacs.d/"))
@@ -1023,7 +1026,7 @@ failed to byte-compile."
 Returns (:repos DIRS :builds DIRS)."
   (let* ((used-repos (mapcar #'car (doom-packages--repos)))
          (used-builds (mapcar #'symbol-name (doom-packages--installed)))
-         (root (directory-file-name (doom-packages--build-root)))
+         (root (directory-file-name (doom-packages-build-root)))
          (list-dirs (lambda (dir &optional keep)
                       (when (file-directory-p dir)
                         (seq-filter (lambda (path)
@@ -1055,6 +1058,25 @@ Includes build dirs of other Emacs versions. Returns the number of dirs deleted.
        (seq-filter (lambda (entry) (file-directory-p (doom-packages--build-dir (car entry))))
                    (doom-packages--read-state))))
     (length dirs)))
+
+;;;###autoload
+(defun doom-packages-gc-eln ()
+  "Delete native bytecode directories of other Emacs versions; return how many."
+  (if-let* ((dirs
+             (cl-delete (expand-file-name comp-native-version-dir doom-packages--eln-output-path)
+                        (when (file-directory-p doom-packages--eln-output-path)
+                          (directory-files doom-packages--eln-output-path t "^[^.]" t))
+                        :test #'file-equal-p)))
+      (progn
+        (print! (start "Purging old native bytecode..."))
+        (print-group!
+          (dolist (dir dirs)
+            (print! (item "Deleting %S") (relpath dir doom-packages--eln-output-path))
+            (delete-directory dir 'recursive))
+          (print! (success "Purged %d directory(ies)" (length dirs))))
+        (length dirs))
+    (print! (item "No ELN directories to purge"))
+    0))
 
 ;;
 ;;; * Module DSL

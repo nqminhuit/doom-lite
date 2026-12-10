@@ -169,7 +169,7 @@ Exits with status 1 if any errors were found (warnings alone exit 0)."
   (print! (start "Checking for stale elc files..."))
   (elc-check-dir doom-core-dir)
   (mapc #'elc-check-dir doom-module-load-path)
-  (elc-check-dir (doom-packages--build-root))
+  (elc-check-dir (doom-packages-build-root))
 
   (print! (start "Checking Doom Emacs..."))
   (condition-case-unless-debug ex

@@ -359,7 +359,7 @@
         (should (string-match-p (regexp-quote pb-test-packages-file) msg))
         (should (string-match-p regexp msg)))
       (should (file-directory-p (doom-packages--repos-dir "x")))
-      (should-not (file-exists-p (doom-packages--build-root))))))
+      (should-not (file-exists-p (doom-packages-build-root))))))
 
 (ert-deftest pb-test-undeclared-dependency-fails-after-checkout ()
   (pb-test--stage-2 '(ghost) nil "ghost, which is not declared"))
@@ -396,7 +396,7 @@
   (pb-test--with-env
     (setq doom-packages (list (pb-test--package 'a '(b)) (pb-test--package 'b '(a))))
     (should (string-match-p "dependency cycle: a -> b -> a" (pb-test--error #'doom-packages-ensure)))
-    (should-not (file-exists-p (doom-packages--build-root)))))
+    (should-not (file-exists-p (doom-packages-build-root)))))
 
 (ert-deftest pb-test-compile-failure-is-reported-and-retried ()
   (pb-test--with-env
@@ -487,7 +487,7 @@
         (should-not (file-exists-p (doom-packages--repos-dir "b")))
         (should-not (file-exists-p (doom-packages--build-dir 'b)))
         (should-not (file-exists-p (file-name-directory (directory-file-name old-build))))
-        (should (file-directory-p (doom-packages--build-root)))
+        (should (file-directory-p (doom-packages-build-root)))
         (should-not (assq 'b (doom-packages--read-state)))
         (should (assq 'a (doom-packages--read-state)))))))
 
@@ -735,3 +735,40 @@
           (push name callers)
           (should (string-match-p (regexp-quote require-form) text)))))
     (message "bin scripts that need doom-packages-bump: %S" (reverse callers))))
+
+;;; Native bytecode and the bin scripts
+
+(ert-deftest pb-test-gc-eln-keeps-current-version-only ()
+  (skip-unless (boundp 'comp-native-version-dir))
+  (let* ((root (file-name-as-directory (make-temp-file "pb-eln" t)))
+         (doom-packages--eln-output-path root))
+    (unwind-protect
+        (progn
+          (make-directory (expand-file-name comp-native-version-dir root) t)
+          (make-directory (expand-file-name "old-version-xyz" root) t)
+          (should (= 1 (doom-packages-gc-eln)))
+          (should-not (file-directory-p (expand-file-name "old-version-xyz" root)))
+          (should (file-directory-p (expand-file-name comp-native-version-dir root)))
+          (should (= 0 (doom-packages-gc-eln))))
+      (delete-directory root t))))
+
+(ert-deftest pb-test-gc-eln-missing-or-empty-path-is-zero ()
+  (skip-unless (boundp 'comp-native-version-dir))
+  (let ((root (file-name-as-directory (make-temp-file "pb-eln" t))))
+    (unwind-protect
+        (progn
+          (let ((doom-packages--eln-output-path (expand-file-name "missing/" root)))
+            (should (= 0 (doom-packages-gc-eln))))
+          (let ((doom-packages--eln-output-path root))
+            (should (= 0 (doom-packages-gc-eln)))))
+      (delete-directory root t))))
+
+(ert-deftest pb-test-bin-scripts-use-only-public-api ()
+  (let* ((bin-dir (expand-file-name "bin" pb-test-root))
+         (offenders
+          (cl-loop for name in (directory-files bin-dir nil "\\`doom-")
+                   for text = (with-temp-buffer
+                                (insert-file-contents (expand-file-name name bin-dir))
+                                (buffer-string))
+                   when (string-search "doom-packages--" text) collect name)))
+    (should-not offenders)))

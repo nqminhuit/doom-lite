@@ -176,13 +176,25 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
   "Non-nil if DIR is the doom-lite checkout, the only repo bump and rollback push."
   (file-equal-p dir doom-emacs-dir))
 
+(defconst doom-packages--dirty-checkout-format
+  "Uncommitted changes in %s; commit or stash them first")
+
+(defun doom-packages--file-dirty-p (dir file)
+  "Non-nil if FILE differs from HEAD in the checkout DIR."
+  (not (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD" "--" file)))))
+
+(defun doom-packages--check-checkout-clean (dir)
+  "Signal a `user-error' if tracked files in the checkout DIR have changes."
+  (unless (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD")))
+    (user-error doom-packages--dirty-checkout-format (abbreviate-file-name dir))))
+
 (defun doom-packages--check-clean (files)
   "Signal a `user-error' unless every file of FILES is tracked and unmodified in git."
   (let ((bad (cl-remove-if
               (lambda (file)
                 (when-let* ((top (doom-packages--toplevel file)))
                   (and (zerop (car (doom-packages--git top "ls-files" "--error-unmatch" "--" file)))
-                       (zerop (car (doom-packages--git top "diff" "--quiet" "HEAD" "--" file))))))
+                       (not (doom-packages--file-dirty-p top file)))))
               files)))
     (when bad
       (user-error "Not in git or has uncommitted changes: %s; commit or stash them first"
@@ -245,7 +257,7 @@ Returns (PATCH-ID . COMMIT) pairs in output order, or nil if either git fails."
   "Re-point the bump commits of RECORD that a rebase rewrote at their new SHAs.
 Updates RECORD in place and returns non-nil if any commit changed."
   (let (changed)
-    (when (eq (plist-get record :type) 'bump)
+    (when (eq (doom-packages--record-kind record) 'bump)
       (dolist (c (plist-get record :commits))
         (let ((dir (plist-get c :dir))
               (sha (plist-get c :sha)))
@@ -271,7 +283,7 @@ Updates RECORD in place and returns non-nil if any commit changed."
 Returns non-nil if something was pushed; signals a `user-error' (after warning) if a push failed."
   (let* ((record (doom-packages--rollback-read))
          (relocated (doom-packages--relocate-bump-commits record))
-         (commits (and (eq (plist-get record :type) 'bump) (plist-get record :commits)))
+         (commits (and (eq (doom-packages--record-kind record) 'bump) (plist-get record :commits)))
          (pending (cl-remove-if-not
                    (lambda (c) (and (not (plist-get c :pushed)) (doom-packages--own-checkout-p (plist-get c :dir))))
                    commits))
@@ -403,9 +415,10 @@ Returns non-nil if it wrote pins. Does not sync."
             (doom-packages--record-bump updates originals)))
         (let ((commits (doom-packages--commit-bump updates)))
           (doom-packages--rollback-save
-           (list :type 'bump :time (format-time-string "%FT%T%z")
-                 :repos (doom-packages--record-repos updates)
-                 :commits commits))
+           (doom-packages--make-record
+           'bump
+           :repos (doom-packages--record-repos updates)
+           :commits commits))
           (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
                   (length updates) (doom-packages--describe-commits commits)))
         t))))
@@ -458,6 +471,19 @@ Returns non-nil if it wrote pins. Does not sync."
 (defun doom-packages--bytes-hash (b64)
   (secure-hash 'sha1 (base64-decode-string b64)))
 
+;; Kinds: `bump' (has :commits), `bump-files' (pins only, the fallback if the
+;; commit step fails) and `up'.
+(defun doom-packages--make-record (type &rest props)
+  "A rollback record of TYPE, stamped with the current time, plus PROPS."
+  (append (list :type type :time (format-time-string "%FT%T%z")) props))
+
+(defun doom-packages--record-kind (record)
+  "The kind of RECORD; a legacy `bump' record without :commits is `bump-files'."
+  (let ((type (plist-get record :type)))
+    (if (and (eq type 'bump) (not (plist-get record :commits)))
+        'bump-files
+      type)))
+
 (defun doom-packages--rollback-save (record)
   "Replace the undo record with RECORD (written to a temp file, then renamed)."
   (let ((file (doom-packages--rollback-file))
@@ -493,9 +519,10 @@ Returns non-nil if it wrote pins. Does not sync."
           (push (list file :before before :after-hash (doom-packages--bytes-hash after)) files))))
     (when files
       (doom-packages--rollback-save
-       (list :type 'bump :time (format-time-string "%FT%T%z")
-             :repos (doom-packages--record-repos updates)
-             :files (nreverse files))))))
+       (doom-packages--make-record
+        'bump-files
+        :repos (doom-packages--record-repos updates)
+        :files (nreverse files))))))
 
 (defun doom-packages--checkout-head (dir)
   "The commit HEAD points at in the checkout DIR."
@@ -505,49 +532,68 @@ Returns non-nil if it wrote pins. Does not sync."
     (cdr result)))
 
 ;;;###autoload
+(defun doom-packages-upgrade (dir)
+  "Fast-forward the doom-lite checkout DIR from its remote and record the pull.
+Returns non-nil if HEAD moved, i.e. the caller should sync."
+  (let ((default-directory (file-name-as-directory dir)))
+    (unless (file-exists-p ".git")
+      (user-error "%s is not a git checkout" (abbreviate-file-name dir)))
+    (doom-packages--check-checkout-clean dir)
+    (print! (start "Pulling %s...") (path dir))
+    (let ((from (doom-packages--checkout-head dir)))
+      (print-group!
+        (unless (sh! git pull --ff-only)
+          (user-error "git pull failed in %s; resolve it (e.g. a diverged branch), then rerun doom up"
+                      (abbreviate-file-name dir))))
+      (let ((to (doom-packages--checkout-head dir)))
+        (if (equal from to)
+            (progn (print! (success "Nothing new; skipping sync"))
+                   nil)
+          ;; Lets 'doom rollback' undo the pull.
+          (doom-packages-record-up dir from to)
+          t)))))
+
+;;;###autoload
 (defun doom-packages-record-up (dir from to)
   "Save an undo record for a pull in DIR that moved HEAD from FROM to TO.
 Does nothing if HEAD did not move, so an earlier record stays."
   (unless (equal from to)
     (doom-packages--rollback-save
-     (list :type 'up :time (format-time-string "%FT%T%z") :dir dir :from from :to to))))
+     (doom-packages--make-record 'up :dir dir :from from :to to))))
 
-(defun doom-packages--rollback-preflight (record)
-  "Signal a `user-error' unless RECORD can still be undone safely."
-  (pcase (plist-get record :type)
-    ((and 'bump (guard (plist-get record :commits)))
-     (dolist (c (plist-get record :commits))
-       (let ((dir (plist-get c :dir)))
-         (unless (and (file-directory-p dir) (doom-packages--in-head-p dir (plist-get c :sha)))
-           (user-error "Commit %s is no longer in %s's history"
-                       (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir)))
-         (when-let* ((dirty (cl-remove-if
-                             (lambda (f) (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD" "--" f))))
-                             (plist-get c :files))))
-           (user-error "%s has uncommitted changes; commit or stash them first"
-                       (mapconcat #'doom-packages--short-path dirty ", "))))))
-    ('bump
-     (let ((edited (cl-remove-if
-                    (lambda (entry)
-                      (and (file-exists-p (car entry))
-                           (equal (doom-packages--bytes-hash (doom-packages--file-bytes (car entry)))
-                                  (plist-get (cdr entry) :after-hash))))
-                    (plist-get record :files))))
-       (when edited
-         (user-error "%s changed since the bump; rolling back would overwrite those edits"
-                     (mapconcat (lambda (e) (doom-packages--short-path (car e))) edited ", ")))))
-    ('up
-     (let ((dir (plist-get record :dir)))
-       (unless (file-directory-p dir)
-         (user-error "%s no longer exists" (abbreviate-file-name dir)))
-       (let ((head (doom-packages--checkout-head dir)))
-         (unless (equal head (plist-get record :to))
-           (user-error "%s is at %s, not %s where doom up left it; roll back by hand"
-                       (abbreviate-file-name dir)
-                       (doom-packages--abbrev head) (doom-packages--abbrev (plist-get record :to)))))
-       (unless (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD")))
-         (user-error "Uncommitted changes in %s; commit or stash them first" (abbreviate-file-name dir)))))
-    (type (user-error "Unknown rollback record type %S" type))))
+(defun doom-packages--bump-preflight (record)
+  (dolist (c (plist-get record :commits))
+    (let ((dir (plist-get c :dir)))
+      (unless (and (file-directory-p dir) (doom-packages--in-head-p dir (plist-get c :sha)))
+        (user-error "Commit %s is no longer in %s's history"
+                    (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir)))
+      (when-let* ((dirty (cl-remove-if
+                          (lambda (f) (not (doom-packages--file-dirty-p dir f)))
+                          (plist-get c :files))))
+        (user-error "%s has uncommitted changes; commit or stash them first"
+                    (mapconcat #'doom-packages--short-path dirty ", "))))))
+
+(defun doom-packages--bump-files-preflight (record)
+  (let ((edited (cl-remove-if
+                 (lambda (entry)
+                   (and (file-exists-p (car entry))
+                        (equal (doom-packages--bytes-hash (doom-packages--file-bytes (car entry)))
+                               (plist-get (cdr entry) :after-hash))))
+                 (plist-get record :files))))
+    (when edited
+      (user-error "%s changed since the bump; rolling back would overwrite those edits"
+                  (mapconcat (lambda (e) (doom-packages--short-path (car e))) edited ", ")))))
+
+(defun doom-packages--up-preflight (record)
+  (let ((dir (plist-get record :dir)))
+    (unless (file-directory-p dir)
+      (user-error "%s no longer exists" (abbreviate-file-name dir)))
+    (let ((head (doom-packages--checkout-head dir)))
+      (unless (equal head (plist-get record :to))
+        (user-error "%s is at %s, not %s where doom up left it; roll back by hand"
+                    (abbreviate-file-name dir)
+                    (doom-packages--abbrev head) (doom-packages--abbrev (plist-get record :to)))))
+    (doom-packages--check-checkout-clean dir)))
 
 (defun doom-packages--pins-in (text)
   "Alist of (PACKAGE . PIN) for the `package!' forms of TEXT that set a literal :pin."
@@ -578,48 +624,48 @@ Does nothing if HEAD did not move, so an earlier record stays."
                     lines))))))
     (nreverse lines)))
 
-(defun doom-packages--rollback-describe (record)
-  "Print what undoing RECORD will do."
-  (print! "%s" (format doom-packages--rollback-header
-                       (if (eq (plist-get record :type) 'bump) "bump" "up")
-                       (plist-get record :time)))
-  (pcase (plist-get record :type)
-    ('bump
-     (pcase-dolist (`(,_repo . ,plist) (plist-get record :repos))
-       (print! (item "%s: %s -> %s")
-               (mapconcat #'symbol-name (plist-get plist :packages) ", ")
-               (doom-packages--abbrev (plist-get plist :new))
-               (doom-packages--abbrev (plist-get plist :old))))
-     (if-let* ((commits (plist-get record :commits)))
-         (progn
-           (dolist (c commits)
-             (let ((sha (doom-packages--abbrev (plist-get c :sha)))
-                   (dir (abbreviate-file-name (plist-get c :dir))))
-               (pcase (doom-packages--commit-action c)
-                 ('drop (print! "Drops local commit %s in %s" sha dir))
-                 ('revert-pushed (print! "Reverts %s in %s (pushed)" sha dir))
-                 (_ (print! "Reverts %s in %s (local)" sha dir)))))
-           (when (cl-some (lambda (c) (eq (doom-packages--commit-action c) 'revert-pushed)) commits)
-             (print! "The revert of a pushed commit will be pushed too.")))
-     (let ((files (mapcar #'car (plist-get record :files))))
-       (print! "Files restored: %s" (mapconcat #'doom-packages--short-path files ", "))
-       (when-let* ((outside (cl-remove-if (lambda (f) (file-in-directory-p f doom-emacs-dir)) files)))
-         (print! (warn "%s is outside %s") (mapconcat #'doom-packages--short-path outside ", ")
-                 (doom-packages--short-path doom-emacs-dir))))))
-    ('up
-     (let ((dir (plist-get record :dir))
-           (from (plist-get record :from))
-           (to (plist-get record :to)))
-       (print! "doom-lite goes back from %s to %s" (doom-packages--abbrev to) (doom-packages--abbrev from))
-       (print! "Commits undone:")
-       (print-group!
-         (dolist (line (split-string (cdr (doom-packages--git dir "log" "--oneline" (format "%s..%s" from to))) "\n" t))
-           (print! "%s" line)))
-       (when-let* ((pins (doom-packages--pin-changes dir from to)))
-         (print! "Pin changes undone:")
-         (print-group!
-           (dolist (line pins) (print! "%s" line))))
-       (print! "The next doom up pulls these commits again until they're reverted on master.")))))
+(defun doom-packages--print-bump-repos (record)
+  (pcase-dolist (`(,_repo . ,plist) (plist-get record :repos))
+    (print! (item "%s: %s -> %s")
+            (mapconcat #'symbol-name (plist-get plist :packages) ", ")
+            (doom-packages--abbrev (plist-get plist :new))
+            (doom-packages--abbrev (plist-get plist :old)))))
+
+(defun doom-packages--bump-describe (record)
+  (doom-packages--print-bump-repos record)
+  (let ((commits (plist-get record :commits)))
+    (dolist (c commits)
+      (let ((sha (doom-packages--abbrev (plist-get c :sha)))
+            (dir (abbreviate-file-name (plist-get c :dir))))
+        (pcase (doom-packages--commit-action c)
+          ('drop (print! "Drops local commit %s in %s" sha dir))
+          ('revert-pushed (print! "Reverts %s in %s (pushed)" sha dir))
+          (_ (print! "Reverts %s in %s (local)" sha dir)))))
+    (when (cl-some (lambda (c) (eq (doom-packages--commit-action c) 'revert-pushed)) commits)
+      (print! "The revert of a pushed commit will be pushed too."))))
+
+(defun doom-packages--bump-files-describe (record)
+  (doom-packages--print-bump-repos record)
+  (let ((files (mapcar #'car (plist-get record :files))))
+    (print! "Files restored: %s" (mapconcat #'doom-packages--short-path files ", "))
+    (when-let* ((outside (cl-remove-if (lambda (f) (file-in-directory-p f doom-emacs-dir)) files)))
+      (print! (warn "%s is outside %s") (mapconcat #'doom-packages--short-path outside ", ")
+              (doom-packages--short-path doom-emacs-dir)))))
+
+(defun doom-packages--up-describe (record)
+  (let ((dir (plist-get record :dir))
+        (from (plist-get record :from))
+        (to (plist-get record :to)))
+    (print! "doom-lite goes back from %s to %s" (doom-packages--abbrev to) (doom-packages--abbrev from))
+    (print! "Commits undone:")
+    (print-group!
+      (dolist (line (split-string (cdr (doom-packages--git dir "log" "--oneline" (format "%s..%s" from to))) "\n" t))
+        (print! "%s" line)))
+    (when-let* ((pins (doom-packages--pin-changes dir from to)))
+      (print! "Pin changes undone:")
+      (print-group!
+        (dolist (line pins) (print! "%s" line))))
+    (print! "The next doom up pulls these commits again until they're reverted on master.")))
 
 (defun doom-packages--revert-commits (commits)
   "Revert each of COMMITS, or undo the reverts already made and signal a `user-error'."
@@ -656,40 +702,74 @@ Does nothing if HEAD did not move, so an earlier record stays."
           ((equal (doom-packages--head dir) sha) 'drop)
           (t 'revert-local))))
 
+(defun doom-packages--bump-apply (record)
+  (let* ((actions (mapcar (lambda (c) (cons c (doom-packages--commit-action c)))
+                          (plist-get record :commits)))
+         (drops (cl-loop for (c . a) in actions if (eq a 'drop) collect c))
+         (reverts (cl-loop for (c . a) in actions unless (eq a 'drop) collect c)))
+    (doom-packages--revert-commits reverts)
+    (pcase-dolist (`(,c . ,action) actions)
+      (let ((dir (plist-get c :dir)))
+        (when (eq action 'revert-local)
+          (print! (warn "The bump and its revert are both local and unpushed in %s")
+                  (abbreviate-file-name dir)))
+        (when (and (eq action 'revert-pushed) (doom-packages--own-checkout-p dir))
+          (let ((push (doom-packages--user-git dir "push")))
+            (unless (zerop (car push))
+              (print! (warn "git push failed: %s; the revert is local, run git push in %s")
+                      (cdr push) (abbreviate-file-name dir)))))))
+    (dolist (c drops)
+      (let* ((dir (plist-get c :dir))
+             (result (doom-packages--user-git dir "reset" "--keep" (concat (plist-get c :sha) "^"))))
+        (unless (zerop (car result))
+          (user-error "git reset failed in %s: %s" (abbreviate-file-name dir) (cdr result)))))))
+
+(defun doom-packages--bump-files-apply (record)
+  (pcase-dolist (`(,file . ,plist) (plist-get record :files))
+    (let ((coding-system-for-write 'no-conversion))
+      (with-temp-buffer
+        (set-buffer-multibyte nil)
+        (insert (base64-decode-string (plist-get plist :before)))
+        (write-region nil nil file nil 'silent)))))
+
+(defun doom-packages--up-apply (record)
+  (let ((result (doom-packages--git (plist-get record :dir) "reset" "--hard" (plist-get record :from))))
+    (unless (zerop (car result))
+      (user-error "git reset failed: %s" (cdr result)))))
+
+(defconst doom-packages--rollback-handlers
+  '((bump :preflight doom-packages--bump-preflight
+          :describe doom-packages--bump-describe
+          :apply doom-packages--bump-apply)
+    (bump-files :preflight doom-packages--bump-files-preflight
+                :describe doom-packages--bump-files-describe
+                :apply doom-packages--bump-files-apply)
+    (up :preflight doom-packages--up-preflight
+        :describe doom-packages--up-describe
+        :apply doom-packages--up-apply))
+  "Alist of (KIND :preflight FN :describe FN :apply FN), each FN taking a record.")
+
+(defun doom-packages--rollback-call (op record)
+  "Run OP (:preflight, :describe or :apply) of RECORD's kind on RECORD."
+  (let* ((kind (doom-packages--record-kind record))
+         (handler (alist-get kind doom-packages--rollback-handlers)))
+    (unless handler
+      (user-error "Unknown rollback record type %S" kind))
+    (funcall (plist-get handler op) record)))
+
+(defun doom-packages--rollback-preflight (record)
+  "Signal a `user-error' unless RECORD can still be undone safely."
+  (doom-packages--rollback-call :preflight record))
+
+(defun doom-packages--rollback-describe (record)
+  "Print what undoing RECORD will do."
+  (print! "%s" (format doom-packages--rollback-header
+                       (if (eq (doom-packages--record-kind record) 'up) "up" "bump")
+                       (plist-get record :time)))
+  (doom-packages--rollback-call :describe record))
+
 (defun doom-packages--rollback-apply (record)
-  (pcase (plist-get record :type)
-    ((and 'bump (guard (plist-get record :commits)))
-     (let* ((actions (mapcar (lambda (c) (cons c (doom-packages--commit-action c)))
-                             (plist-get record :commits)))
-            (drops (cl-loop for (c . a) in actions if (eq a 'drop) collect c))
-            (reverts (cl-loop for (c . a) in actions unless (eq a 'drop) collect c)))
-       (doom-packages--revert-commits reverts)
-       (pcase-dolist (`(,c . ,action) actions)
-         (let ((dir (plist-get c :dir)))
-           (when (eq action 'revert-local)
-             (print! (warn "The bump and its revert are both local and unpushed in %s")
-                     (abbreviate-file-name dir)))
-           (when (and (eq action 'revert-pushed) (doom-packages--own-checkout-p dir))
-             (let ((push (doom-packages--user-git dir "push")))
-               (unless (zerop (car push))
-                 (print! (warn "git push failed: %s; the revert is local, run git push in %s")
-                         (cdr push) (abbreviate-file-name dir)))))))
-       (dolist (c drops)
-         (let* ((dir (plist-get c :dir))
-                (result (doom-packages--user-git dir "reset" "--keep" (concat (plist-get c :sha) "^"))))
-           (unless (zerop (car result))
-             (user-error "git reset failed in %s: %s" (abbreviate-file-name dir) (cdr result)))))))
-    ('bump
-     (pcase-dolist (`(,file . ,plist) (plist-get record :files))
-       (let ((coding-system-for-write 'no-conversion))
-         (with-temp-buffer
-           (set-buffer-multibyte nil)
-           (insert (base64-decode-string (plist-get plist :before)))
-           (write-region nil nil file nil 'silent)))))
-    ('up
-     (let ((result (doom-packages--git (plist-get record :dir) "reset" "--hard" (plist-get record :from))))
-       (unless (zerop (car result))
-         (user-error "git reset failed: %s" (cdr result)))))))
+  (doom-packages--rollback-call :apply record))
 
 ;;;###autoload
 (defun doom-packages-rollback (&optional yes?)
@@ -707,7 +787,7 @@ Returns non-nil if it rolled back (the caller then syncs)."
         (doom-packages--rollback-apply record)
         (delete-file (doom-packages--rollback-file))
         (print! (success "Rolled back; syncing..."))
-        (when (and (eq (plist-get record :type) 'bump) (not (plist-get record :commits)))
+        (when (eq (doom-packages--record-kind record) 'bump-files)
           (print! "Pins restored; if you had committed the bump, the restored files now show as changes."))
         t))))
 

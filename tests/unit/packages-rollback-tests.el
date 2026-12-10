@@ -282,3 +282,175 @@
           (let ((err (should-error (prt--rollback t) :type 'user-error)))
             (should (string-match-p "could not undo" (cadr err)))))
         (should (string-match-p "^Revert" (pbt--git first-dir "log" "-1" "--format=%s")))))))
+
+;;; Record kinds
+
+(ert-deftest prt-record-kind-classifies-records ()
+  (should (eq (doom-packages--record-kind '(:type bump :commits (x))) 'bump))
+  (should (eq (doom-packages--record-kind '(:type bump :files ((f)))) 'bump-files))
+  (should (eq (doom-packages--record-kind '(:type bump-files)) 'bump-files))
+  (should (eq (doom-packages--record-kind '(:type up)) 'up)))
+
+(ert-deftest prt-make-record-stamps-type-and-time ()
+  (let ((record (doom-packages--make-record 'up :dir "d")))
+    (should (eq (plist-get record :type) 'up))
+    (should (equal (plist-get record :dir) "d"))
+    (should (string-match-p "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}T[0-9:]\\{8\\}[+-][0-9]\\{4\\}\\'"
+                            (plist-get record :time)))))
+
+(ert-deftest prt-record-bump-writes-bump-files ()
+  (prt--with-env
+    (let ((a2 (pbt--commit "a")))
+      (pbt--write pbt--module-file (pbt--decl 'a))
+      (let ((originals (list (cons pbt--module-file (doom-packages--file-bytes pbt--module-file)))))
+        (doom-packages--rewrite-pin 'a pbt-old a2)
+        (doom-packages--record-bump (list (list :repo 'a :packages '(a) :old pbt-old :new a2)) originals)
+        (let ((record (doom-packages--rollback-read)))
+          (should (eq (plist-get record :type) 'bump-files))
+          (should (= 1 (length (plist-get record :files)))))))))
+
+(defun prt--files-only-record-case (type)
+  "Roll back a files-only record saved as TYPE, while its file still holds the bump's bytes."
+  (prt--with-env
+    (pbt--write pbt--module-file (pbt--decl 'a pbt-old))
+    (let ((before (pbt--slurp pbt--module-file))
+          (before-b64 (doom-packages--file-bytes pbt--module-file)))
+      (pbt--write pbt--module-file (pbt--decl 'a (make-string 40 ?2)))
+      (doom-packages--rollback-save
+       (list :type type :time "2026-01-01T00:00:00+0000" :repos nil
+             :files (list (list pbt--module-file :before before-b64
+                                :after-hash (doom-packages--bytes-hash (doom-packages--file-bytes pbt--module-file))))))
+      (should (prt--rollback t))
+      (should (equal (pbt--slurp pbt--module-file) before))
+      (should-not (file-exists-p (doom-packages--rollback-file)))
+      (should (string-match-p "Pins restored" (pbt--output))))))
+
+(ert-deftest prt-legacy-files-only-record-still-rolls-back ()
+  (prt--files-only-record-case 'bump))
+
+(ert-deftest prt-bump-files-record-rolls-back ()
+  (prt--files-only-record-case 'bump-files))
+
+(ert-deftest prt-unknown-record-kind-errors-first ()
+  (prt--with-env
+    (doom-packages--rollback-save (list :type 'bogus :time "t"))
+    (let ((err (should-error (prt--rollback t) :type 'user-error)))
+      (should (string-match-p "Unknown rollback record type bogus" (cadr err))))
+    (should (file-exists-p (doom-packages--rollback-file)))))
+
+;;; Checkout dirtiness
+
+(defun prt--repo-with-file ()
+  "A git repo under the test root with one committed file, tracked.txt; return its dir."
+  (let ((dir (concat pbt--root "repo/")))
+    (make-directory dir t)
+    (pbt--git dir "init" "--quiet" "-b" "main")
+    (pbt--write (concat dir "tracked.txt") "one\n")
+    (pbt--git dir "add" "-A")
+    (pbt--git dir "commit" "--quiet" "-m" "base")
+    dir))
+
+(ert-deftest prt-clean-checkout-is-not-dirty ()
+  (prt--with-env
+    (let ((dir (prt--repo-with-file)))
+      (should-not (doom-packages--file-dirty-p dir "tracked.txt"))
+      (doom-packages--check-checkout-clean dir))))
+
+(ert-deftest prt-modified-tracked-file-is-dirty ()
+  (prt--with-env
+    (let ((dir (prt--repo-with-file)))
+      (pbt--write (concat dir "tracked.txt") "two\n")
+      (should (doom-packages--file-dirty-p dir "tracked.txt"))
+      (let ((err (should-error (doom-packages--check-checkout-clean dir) :type 'user-error)))
+        (should (string-match-p "Uncommitted changes in" (cadr err)))))))
+
+(ert-deftest prt-untracked-file-is-not-dirty ()
+  (prt--with-env
+    (let ((dir (prt--repo-with-file)))
+      (pbt--write (concat dir "new.txt") "x\n")
+      (should-not (doom-packages--file-dirty-p dir "new.txt"))
+      (doom-packages--check-checkout-clean dir))))
+
+;;; doom up: doom-packages-upgrade
+
+(defun prt--upgrade (dir)
+  "Run `doom-packages-upgrade' on DIR with the CLI's output formatters stubbed."
+  (cl-letf (((symbol-function 'path) #'identity)
+            ((symbol-function 'doom-print--format) (lambda (&rest _) "")))
+    (doom-packages-upgrade dir)))
+
+(defun prt--bare-setup ()
+  "A bare remote with one commit, a clone of it and the seed repo that pushes to it; return (REMOTE CLONE SEED)."
+  (let ((remote (concat pbt--root "remote.git/"))
+        (seed (concat pbt--root "seed/"))
+        (clone (concat pbt--root "clone/")))
+    (pbt--git pbt--root "init" "--quiet" "--bare" "-b" "main" remote)
+    (make-directory seed t)
+    (pbt--git seed "init" "--quiet" "-b" "main")
+    (pbt--write (concat seed "base.txt") "base\n")
+    (pbt--git seed "add" "-A")
+    (pbt--git seed "commit" "--quiet" "-m" "base")
+    (pbt--git seed "remote" "add" "origin" remote)
+    (pbt--git seed "push" "--quiet" "origin" "main")
+    (pbt--git pbt--root "clone" "--quiet" remote clone)
+    (list remote clone seed)))
+
+(defun prt--remote-commit (seed file)
+  "Commit FILE in SEED and push it to the bare remote."
+  (pbt--write (concat seed file) (concat file "\n"))
+  (pbt--git seed "add" "-A")
+  (pbt--git seed "commit" "--quiet" "-m" (concat "Add " file))
+  (pbt--git seed "push" "--quiet" "origin" "main"))
+
+(ert-deftest prt-upgrade-refuses-a-non-git-dir ()
+  (prt--with-env
+    (let ((dir (concat pbt--root "plain/")))
+      (make-directory dir t)
+      (let ((err (should-error (prt--upgrade dir) :type 'user-error)))
+        (should (string-match-p "is not a git checkout" (cadr err)))))))
+
+(ert-deftest prt-upgrade-refuses-dirty-tracked-file ()
+  (prt--with-env
+    (pcase-let ((`(,_remote ,clone ,seed) (prt--bare-setup)))
+      (prt--remote-commit seed "new.txt")
+      (pbt--write (concat clone "base.txt") "edited\n")
+      (let* ((head (pbt--head clone))
+             (err (should-error (prt--upgrade clone) :type 'user-error)))
+        (should (string-match-p "Uncommitted changes in" (cadr err)))
+        (should (equal (pbt--head clone) head))
+        (should-not (file-exists-p (doom-packages--rollback-file)))))))
+
+(ert-deftest prt-upgrade-with-nothing-new-returns-nil ()
+  (prt--with-env
+    (pcase-let ((`(,_remote ,clone ,_seed) (prt--bare-setup)))
+      (let ((head (pbt--head clone)))
+        (should-not (prt--upgrade clone))
+        (should (equal (pbt--head clone) head))
+        (should-not (file-exists-p (doom-packages--rollback-file)))
+        (should (string-match-p "Nothing new; skipping sync" (pbt--output)))))))
+
+(ert-deftest prt-upgrade-pulls-and-records-up ()
+  (prt--with-env
+    (pcase-let ((`(,_remote ,clone ,seed) (prt--bare-setup)))
+      (let ((from (pbt--head clone)))
+        (prt--remote-commit seed "new.txt")
+        (let ((to (pbt--head seed)))
+          (should (prt--upgrade clone))
+          (should (equal (pbt--head clone) to))
+          (let ((record (doom-packages--rollback-read)))
+            (should (eq (doom-packages--record-kind record) 'up))
+            (should (equal (plist-get record :from) from))
+            (should (equal (plist-get record :to) to))))))))
+
+(ert-deftest prt-upgrade-diverged-clone-fails-to-pull ()
+  (prt--with-env
+    (pcase-let ((`(,_remote ,clone ,seed) (prt--bare-setup)))
+      (prt--remote-commit seed "remote.txt")
+      (pbt--write (concat clone "local.txt") "local\n")
+      (pbt--git clone "add" "-A")
+      (pbt--git clone "commit" "--quiet" "-m" "local")
+      (let* ((head (pbt--head clone))
+             (err (should-error (prt--upgrade clone) :type 'user-error)))
+        (should (string-match-p "git pull failed" (cadr err)))
+        (should (equal (pbt--head clone) head))
+        (should-not (file-exists-p (doom-packages--rollback-file)))))))
