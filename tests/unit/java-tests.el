@@ -32,7 +32,7 @@
    (let ((jar (expand-file-name "lombok.jar" dir)))
      (write-region "" nil jar)
      (cl-letf (((symbol-function '+java--lombok-jar) (lambda () jar)))
-       (should (member (concat "--jvm-arg=-javaagent:" jar) (jdtls-command-contact nil)))))))
+       (should (member (concat "--jvm-arg=-javaagent:" jar) (+java-jdtls-command-contact nil)))))))
 
 (ert-deftest java-contact/missing-lombok-jar-warns-once-and-omits-agent ()
   (java-tests--with-dirs
@@ -44,19 +44,19 @@
                 (lambda (_type msg &rest _) (push msg warnings))))
        (dotimes (_ 2)
          (should-not (cl-some (lambda (a) (string-prefix-p "--jvm-arg=-javaagent" a))
-                              (jdtls-command-contact nil))))
+                              (+java-jdtls-command-contact nil))))
        (should (= (length warnings) 1))
        (should (string-search jar (car warnings)))))))
 
 (ert-deftest java-contact/no-project-uses-the-file-directory ()
   (java-tests--with-dirs
    (should-not (project-current))
-   (should (equal (java-tests--data-dir (jdtls-command-contact nil))
+   (should (equal (java-tests--data-dir (+java-jdtls-command-contact nil))
                   (java-tests--expected cache dir)))))
 
 (ert-deftest java-contact/explicit-project-wins ()
   (java-tests--with-dirs
-   (should (equal (java-tests--data-dir (jdtls-command-contact nil (cons 'transient other)))
+   (should (equal (java-tests--data-dir (+java-jdtls-command-contact nil (cons 'transient other)))
                   (java-tests--expected cache other)))))
 
 (ert-deftest java-init-options/format-style-is-passed-only-when-the-file-exists ()
@@ -71,11 +71,17 @@
 
 (ert-deftest java-init-options/debug-bundle-is-omitted-when-the-jar-is-missing ()
   (let ((+java/debug-plugin-jar "/nonexistent/debug.jar"))
-    (should (equal (plist-get (jdtls-initialization-options) :bundles) []))))
+    (should (equal (plist-get (+java-jdtls-initialization-options) :bundles) []))))
 
 (ert-deftest java-init-options/debug-bundle-is-passed-when-the-jar-exists ()
   (let* ((jar (make-temp-file "debug" nil ".jar"))
          (+java/debug-plugin-jar jar))
     (unwind-protect
-        (should (equal (plist-get (jdtls-initialization-options) :bundles) (vector jar)))
+        (should (equal (plist-get (+java-jdtls-initialization-options) :bundles) (vector jar)))
       (delete-file jar))))
+
+(ert-deftest java/jdtls-globals-are-prefixed ()
+  (should-not (fboundp 'jdtls-command-contact))
+  (should-not (fboundp 'jdtls-initialization-options))
+  (should (fboundp '+java-jdtls-command-contact))
+  (should (fboundp '+java-jdtls-initialization-options)))

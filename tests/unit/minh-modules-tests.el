@@ -425,4 +425,87 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
   (should (advice-member-p #'prot-modeline--flymake-invalidate 'flymake--publish-diagnostics))
   (should (memq #'prot-modeline--flymake-invalidate flymake-mode-hook)))
 
+;;; m--glyph
+
+(defmacro minh-tests--with-glyph (displayable &rest body)
+  "Run BODY with a fresh glyph cache and `char-displayable-p' returning DISPLAYABLE."
+  (declare (indent 1))
+  `(let ((m--glyph-cache (make-hash-table :test #'equal)))
+     (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) ,displayable)))
+       ,@body)))
+
+(ert-deftest minh-glyph/emoji-when-displayable ()
+  (minh-tests--with-glyph t
+    (should (equal (m--glyph "✱" "* ") "✱"))))
+
+(ert-deftest minh-glyph/fallback-when-not-displayable ()
+  (minh-tests--with-glyph nil
+    (should (equal (m--glyph "✱" "* ") "* "))))
+
+(ert-deftest minh-glyph/caches-per-terminal ()
+  (let ((m--glyph-cache (make-hash-table :test #'equal))
+        (calls 0))
+    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) (cl-incf calls) t)))
+      (m--glyph "✱" "* ")
+      (m--glyph "✱" "* ")
+      (should (= calls 1))
+      (cl-letf (((symbol-function 'terminal-coding-system) (lambda (&rest _) 'iso-latin-1)))
+        (m--glyph "✱" "* ")
+        (should (= calls 2))))))
+
+(ert-deftest minh-glyph/negative-result-is-cached ()
+  (let ((m--glyph-cache (make-hash-table :test #'equal))
+        (calls 0))
+    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) (cl-incf calls) nil)))
+      (should (equal (m--glyph "🔒" "RO ") "RO "))
+      (should (equal (m--glyph "🔒" "RO ") "RO "))
+      (should (= calls 1)))))
+
+;;; modeline glyphs
+
+(defmacro minh-tests--with-file-buffer (&rest body)
+  "Run BODY in a buffer visiting a temp file, then kill it and delete the file."
+  (declare (indent 0))
+  `(let* ((file (make-temp-file "minh-modeline"))
+          (buf (find-file-noselect file)))
+     (unwind-protect
+         (with-current-buffer buf ,@body)
+       (kill-buffer buf)
+       (delete-file file))))
+
+(defun minh-tests--modeline-segment ()
+  "Evaluate the file and branch segment of the default mode line in the current buffer.
+`format-mode-line' yields \"\" under batch, so the segment form is evaluated directly."
+  (eval (cadr (nth 1 (default-value 'mode-line-format))) t))
+
+(ert-deftest minh-modeline/fallback-glyphs ()
+  (minh-tests--with-glyph nil
+    (minh-tests--with-file-buffer
+      (set-buffer-modified-p t)
+      (setq buffer-read-only t prot-modeline--branch "main")
+      (let ((line (minh-tests--modeline-segment)))
+        (should (string-search "* " line))
+        (should (string-search "RO " line))
+        (should (string-search "git:main" line))
+        (dolist (glyph '("🌿" "🔒" "✱" "📄" "📁"))
+          (should-not (string-search glyph line)))))))
+
+(ert-deftest minh-modeline/emoji-glyphs ()
+  (minh-tests--with-glyph t
+    (minh-tests--with-file-buffer
+      (set-buffer-modified-p t)
+      (setq buffer-read-only t prot-modeline--branch "main")
+      (let ((line (minh-tests--modeline-segment)))
+        (should (string-search "✱" line))
+        (should (string-search "🔒" line))
+        (should (string-search "🌿main" line))))))
+
+(ert-deftest minh-modeline/branch-cache-has-no-glyph ()
+  (minh-tests--with-file-buffer
+    (cl-letf (((symbol-function 'vc-backend) (lambda (_file) 'Git))
+              ((symbol-function 'vc-git--symbolic-ref) (lambda (_file) "main")))
+      (prot-modeline--update-branch))
+    (should (equal (substring-no-properties prot-modeline--branch) "main"))
+    (should-not (string-search "🌿" prot-modeline--branch))))
+
 ;;; minh-modules-tests.el ends here
