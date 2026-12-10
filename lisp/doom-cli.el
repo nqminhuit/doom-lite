@@ -603,7 +603,6 @@ Throws `doom-cli-invalid-option-error' for illegal values."
             errors)
         (catch 'done
           (dolist (type types)
-            ;; REVIEW: Use pcase-let + map.el when 27.x support is dropped
             (cl-destructuring-bind (&key test read error &allow-other-keys)
                 (if (or (symbolp type)
                         (and (stringp type)
@@ -1208,8 +1207,8 @@ Emacs' batch library lacks an implementation of the exec system call."
                           (print-length nil)
                           (print-circle nil)
                           (print-escape-newlines t))
-                      ;; REVIEW: Use `print-unreadable-function' when 28 support
-                      ;;   is dropped.
+                      ;; Buffers are flattened to their contents (not printed
+                      ;; unreadably) so the restored context can `read' them.
                       (letf! (defmacro convert-buffer (fn)
                                `(setf (,fn newcontext) (with-current-buffer (,fn context)
                                                          (buffer-string))))

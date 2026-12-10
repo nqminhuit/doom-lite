@@ -77,13 +77,7 @@ captured silently. ERRS, if non-nil, is a list of (SINK . APPEND) stderr sinks;
 stderr is peeled off to them instead of being mixed into stdout.
 
 Returns (STATUS . OUTPUT)."
-  (let ((buffer
-         ;; REVIEW: Use `generate-new-buffer's INHIBIT-BUFFER-HOOKS arg once 27
-         ;;   support is dropped.
-         (let (kill-buffer-hook
-               kill-buffer-query-functions
-               buffer-list-update-hook)
-           (generate-new-buffer " *doom-sh*"))))
+  (let ((buffer (generate-new-buffer " *doom-sh*" t)))
     (unwind-protect
         (cons (if stream?
                   (let* (;; A dedicated pipe process lets stderr flow through

@@ -1395,12 +1395,6 @@ flush out with a couple RETs, which may execute the broken text in the buffer)."
         (set-window-configuration doom--ediff-saved-wconf)))))
 
 
-;;;###package ffap
-;; REVIEW: This is already the default as of 30.2, but it defaults to `ping' on
-;;   older versions of Emacs.
-(setq ffap-machine-p-known 'accept) ; don't ping domains
-
-
 ;;;###package hl-line
 ;; Highlights the current line
 (defvar global-hl-line-modes
