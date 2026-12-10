@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: purcell/setup-emacs@master
+      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master as of 2026-12-10
         with:
           version: '31.1'
 
@@ -49,7 +49,7 @@ jobs:
           if ! command -v git >/dev/null 2>&1; then
             echo "::warning::git not found; project and workspace tests will skip"
           fi
-          # Evil is cloned by the next step; a missing dir means that failed.
+          # Evil is cloned by the previous step; a missing dir means that failed.
           for p in evil goto-chg; do
             if [ ! -d ".local/packages/build-31.1/$p" ]; then
               echo "::warning::$p not installed; keybinds and comment tests will skip"
@@ -76,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: purcell/setup-emacs@master
+      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master as of 2026-12-10
         with:
           version: '31.1'
 

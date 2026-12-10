@@ -4,9 +4,11 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 failed=()
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
 run() {
   echo "== $*"
-  "$@" || failed+=("$*")
+  "$@" 2>&1 | tee -a "$log" || failed+=("$*")
 }
 
 # COVERAGE=1 instruments the sources first and merges into .coverage/ (see tests/coverage.el).
@@ -22,8 +24,12 @@ for f in tests/unit/*-tests.el; do
   run emacs --batch -Q "${pre[@]}" -l "$f" -f ert-run-tests-batch-and-exit
 done
 
+# ERT summary: "Ran N tests, M results as expected, K unexpected, S skipped".
+skipped=$(sed -nE 's/^Ran .*, ([0-9]+) skipped.*/\1/p' "$log" | awk '{ s += $1 } END { print s + 0 }')
+
 if [[ ${#failed[@]} -gt 0 ]]; then
   printf 'FAILED: %s\n' "${failed[@]}"
+  echo "$skipped skipped"
   exit 1
 fi
-echo "all tests passed"
+echo "all tests passed ($skipped skipped)"
