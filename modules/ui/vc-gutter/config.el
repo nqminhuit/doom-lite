@@ -117,9 +117,9 @@ Respects `diff-hl-disable-on-remote'."
                   ((not (file-remote-p default-directory)))
                   (file (buffer-file-name (buffer-base-buffer)))
                   ((not ; debouncing
-                    (equal (cons (point) +vc-gutter--last-state)
+                    (equal +vc-gutter--last-state
                            (setq +vc-gutter--last-state
-                                 (cons (point)
+                                 (cons (buffer-chars-modified-tick)
                                        (copy-sequence
                                         (symbol-plist
                                          (intern (expand-file-name file)

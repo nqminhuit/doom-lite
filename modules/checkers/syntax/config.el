@@ -1,10 +1,15 @@
 ;;; checkers/syntax/config.el -*- lexical-binding: t; -*-
 
+(defvar-local +syntax--last-check-tick nil
+  "Buffer modification tick at the last ESC-triggered flymake check.")
+
 (add-hook! 'doom-escape-hook :append
   (defun +syntax-check-buffer-h ()
-    "Update flymake on ESC in normal mode."
+    "Update flymake on ESC in normal mode, only if the buffer changed."
     (ignore  ; always return nil
-     (when (bound-and-true-p flymake-mode)
+     (when (and (bound-and-true-p flymake-mode)
+                (not (eql (buffer-chars-modified-tick) +syntax--last-check-tick)))
+       (setq +syntax--last-check-tick (buffer-chars-modified-tick))
        (ignore-errors (flymake-start t))))))
 
 
