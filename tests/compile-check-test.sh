@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks tests/compile-check.sh on throwaway copies of lisp/ and the allow-list; the probes are appended to the copies only.
+# Checks tests/compile-check.sh on throwaway copies of lisp/, config/modules/minh, modules/doom and the allow-list; the probes are appended to the copies only.
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -11,6 +11,7 @@ export TMPDIR=$TMP/tmp
 mkdir "$TMPDIR"
 
 STRINGS=lisp/lib/strings.el
+UTILS=config/modules/minh/utils/autoload.el
 ALLOW=tests/compile-allow.eld
 CLI_ENTRY='("lisp/doom-cli.el" "Unused lexical variable ‘i’" "False positive: test")'
 PROBE_FN='(defun doom--cc-probe () (doom--no-such-fn-xyz))'
@@ -32,6 +33,9 @@ new_copy() {
   local dir=$TMP/$1
   mkdir -p "$dir/tests"
   cp -r "$ROOT/lisp" "$dir/"
+  mkdir -p "$dir/config/modules" "$dir/modules"
+  cp -r "$ROOT/config/modules/minh" "$dir/config/modules/"
+  cp -r "$ROOT/modules/doom" "$dir/modules/"
   cp "$ROOT/tests/compile-check.el" "$ROOT/tests/compile-check.sh" "$ROOT/tests/compile-allow.eld" "$dir/tests/"
   echo "$dir"
 }
@@ -88,6 +92,14 @@ append_line "$dir/$STRINGS" "$FREE_FN"
 run_check "$dir"
 check "free variable exits 1" [ "$RC" -eq 1 ]
 check "free variable reported as free variable" grep -qE "^$STRINGS:[0-9]+: \[free variable\].*doom--no-such-var-xyz" <<<"$OUT"
+
+# d2. undefined repo function in a config file
+dir=$(new_copy config-undefined-fn)
+copies+=("$dir")
+append_line "$dir/$UTILS" '(defun m--cc-probe () (m--no-such-fn-xyz))'
+run_check "$dir"
+check "config undefined function exits 1" [ "$RC" -eq 1 ]
+check "config undefined function is reported" grep -qE "^$UTILS:[0-9]+: \[function not known to be defined\].*m--no-such-fn-xyz" <<<"$OUT"
 
 # e. allow-list entry that matches nothing
 dir=$(new_copy unused-entry)
