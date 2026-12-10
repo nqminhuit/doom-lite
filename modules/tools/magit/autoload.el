@@ -125,33 +125,43 @@ switch buffers in one; such a window is left alone and we split instead."
 
 (defvar +magit--refresh-timer nil)
 (defvar +magit--refresh-buffers nil)
+(defvar +magit--refresh-force nil)
 
-(defun +magit--refresh-vc (buffer)
-  "Refresh `vc' state and the diff-hl gutter of BUFFER if it is still live."
+(defun +magit--refresh-vc (buffer &optional debounce)
+  "Refresh `vc' state and the diff-hl gutter of BUFFER if it is still live.
+With DEBOUNCE, skip the gutter update unless the buffer or its vc state changed."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (when (bound-and-true-p vc-mode)
         (dlet ((vc-follow-symlinks t))
           (vc-refresh-state))
-        ;; Not `+vc-gutter-update-h': its debounce skips index-only changes
-        ;;   (staging), which the gutter shows (`diff-hl-show-staged-changes' nil).
-        (when (and (bound-and-true-p diff-hl-mode) (fboundp 'diff-hl-update))
-          (diff-hl-update))
+        ;; The debounce misses index-only changes (staging), which the gutter
+        ;;   shows, so a magit refresh updates unconditionally.
+        (if debounce
+            (when (fboundp '+vc-gutter-update-h)
+              (+vc-gutter-update-h))
+          (when (and (bound-and-true-p diff-hl-mode) (fboundp 'diff-hl-update))
+            (diff-hl-update)))
         (force-mode-line-update)))))
 
-(defun +magit--refresh-vc-later (buffers)
-  "Refresh BUFFERS from one idle timer, merging with any pending refresh."
+(defun +magit--refresh-vc-later (buffers &optional debounce)
+  "Refresh BUFFERS from one idle timer, merging with any pending refresh.
+DEBOUNCE is passed to `+magit--refresh-vc' unless a pending refresh needs a forced one."
   (when (timerp +magit--refresh-timer)
     (cancel-timer +magit--refresh-timer))
   (setq +magit--refresh-buffers (delete-dups (append buffers +magit--refresh-buffers))
+        +magit--refresh-force (or +magit--refresh-force (not debounce))
         +magit--refresh-timer
         (run-with-idle-timer
          0.2 nil
          (lambda ()
-           (let ((pending (nreverse +magit--refresh-buffers)))
+           (let ((pending (nreverse +magit--refresh-buffers))
+                 (debounce (not +magit--refresh-force)))
              (setq +magit--refresh-timer nil
-                   +magit--refresh-buffers nil)
-             (mapc #'+magit--refresh-vc pending))))))
+                   +magit--refresh-buffers nil
+                   +magit--refresh-force nil)
+             (dolist (buffer pending)
+               (+magit--refresh-vc buffer debounce)))))))
 
 (defun +magit--revert-buffer (buffer &optional defer-vc)
   "Refresh and revert BUFFER if it belongs to the current repo.
@@ -198,7 +208,8 @@ modified. The `vc' refresh of visible buffers is deferred to idle time."
             (with-current-buffer buffer
               (setq-local +magit--stale-p t)))))
       (when to-refresh
-        (+magit--refresh-vc-later to-refresh)))))
+        ;; A frame switch is frequent and usually changes nothing: debounce it.
+        (+magit--refresh-vc-later to-refresh per-buffer)))))
 
 ;;;###autoload
 (defun +magit-revert-buffer-maybe-h ()
