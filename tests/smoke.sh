@@ -2,13 +2,14 @@
 # Daemon smoke test on the private socket doom-smoke; never touches the `eterm` daemon. Exits non-zero on any failed check.
 set -uo pipefail
 
-SOCK=doom-smoke
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=lib.sh
+source "$ROOT/tests/lib.sh"
 export EMACSDIR="$ROOT/"
 # Never inherit DOOMDIR: with upstream Doom active it would point at the wrong config.
 DOOMDIR=${DOOM_LITE_CONFIG:-$ROOT/config}
 export DOOMDIR="${DOOMDIR%/}/"
-unset DOOMLOCALDIR DOOMPROFILE
+scrub_doom_env
 echo "## DOOMDIR=$DOOMDIR"
 
 [[ -f $DOOMDIR/init.el ]] || { echo "no init.el in DOOMDIR $DOOMDIR (set DOOM_LITE_CONFIG)" >&2; exit 1; }
@@ -16,7 +17,7 @@ compgen -G "$ROOT/.local/etc/@/init.*.el" >/dev/null || {
   echo "not synced; run: EMACSDIR=$EMACSDIR DOOMDIR=$DOOMDIR bin/doom sync" >&2
   exit 1
 }
-if emacsclient -s "$SOCK" --eval t >/dev/null 2>&1; then echo "daemon $SOCK already live" >&2; exit 1; fi
+if daemon_live; then echo "daemon $SOCK already live" >&2; exit 1; fi
 
 ec() { timeout 120 emacsclient -s "$SOCK" --eval "$1"; }
 TMP=$(mktemp -d)

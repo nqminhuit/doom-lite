@@ -8,7 +8,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 root=$TMP/root
 mkdir -p "$root/tests" "$TMP/stubs" "$TMP/cfg" "$TMP/noinit"
-cp "$ROOT/tests/smoke.sh" "$root/tests/smoke.sh"
+cp "$ROOT/tests/smoke.sh" "$ROOT/tests/lib.sh" "$root/tests/"
 touch "$TMP/cfg/init.el"
 # The stub emacsclient logs every call to $CALLS and answers "live" only when STUB_LIVE=1.
 # shellcheck disable=SC2016  # the stubs must expand their own variables
