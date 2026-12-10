@@ -49,6 +49,10 @@ jobs:
             fi
           done
 
+      - name: Byte-compile core
+        # Fails on undefined functions, free variables, obsolete calls and arity bugs in lisp/.
+        run: tests/compile-check.sh
+
       - name: Unit tests
         # run.sh keeps going after a failure and reports all of them at the end.
         run: tests/run.sh
