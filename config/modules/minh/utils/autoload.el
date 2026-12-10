@@ -189,7 +189,6 @@ Paths that do not live under PROJ fall back to `file-relative-name'."
                     i)
               cand)))))
 
-(define-obsolete-function-alias 'mm--get-file-names #'m-get-file-names "2026-12")
 
 (defun m--project-file-candidates (root)
   "Run `fd' in ROOT and return the `m-get-file-names' alist.
@@ -304,8 +303,6 @@ If N is negative, insert N lines above."
           (forward-char -1)
           (insert (if use-hard-newlines hard-newline "\n")))))))
 
-(define-obsolete-function-alias 'm--drag-line #'m-drag-line "2026-12")
-(define-obsolete-function-alias 'm--open-lines #'m-open-lines "2026-12")
 
 ;;;###autoload
 (defun m-mark-real-buffer-h ()
