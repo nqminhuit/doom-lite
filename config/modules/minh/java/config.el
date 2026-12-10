@@ -52,7 +52,7 @@
 
 (with-eval-after-load 'eglot
   ;; ref: https://github.com/zsxh/emacs.d/blob/master/lisp/init-lang-java.el
-  (defun +java-jdtls-command-contact (&optional interactive project)
+  (defun +java-jdtls-command-contact (&optional _interactive project)
     (let* ((jdtls-cache-dir (file-name-concat user-emacs-directory "lsp-cache"))
            ;; The full root, not its basename: two checkouts named alike must not share a workspace.
            (project-dir (directory-file-name (expand-file-name (project-root (or project (+java--project))))))
@@ -86,16 +86,16 @@
                 ;; mvn org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get -Dartifact=com.microsoft.java:com.microsoft.java.debug.plugin:0.53.1
                 :bundles ,(if (file-exists-p +java/debug-plugin-jar) (vector +java/debug-plugin-jar) [])))
 
-  (cl-defmethod eglot-initialization-options (server &context (major-mode java-mode))
+  (cl-defmethod eglot-initialization-options (_server &context (major-mode java-mode))
     (+java-jdtls-initialization-options))
 
-  (cl-defmethod eglot-initialization-options (server &context (major-mode java-ts-mode))
+  (cl-defmethod eglot-initialization-options (_server &context (major-mode java-ts-mode))
     (+java-jdtls-initialization-options))
 
   ;; ----------------------- Support URI jdt:// protocol -----------------------
   (defun +java/eglot-find-jdt-server ()
     (let ((filter-fn (lambda (server)
-                       (cl-loop for (mode . languageid) in
+                       (cl-loop for (_mode . languageid) in
                                 (eglot--languages server)
                                 when (string= languageid "java")
                                 return languageid)))
