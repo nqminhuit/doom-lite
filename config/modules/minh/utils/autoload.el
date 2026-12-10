@@ -1,4 +1,4 @@
-;;; minh/minh-utils/autoload.el -*- lexical-binding: t; -*-
+;;; minh/utils/autoload.el -*- lexical-binding: t; -*-
 
 (defcustom m-fd-ignore-file "/opt/minh/linux-config/configs/dotfiles/terminal/.m-ignore"
   "Path to the fd ignore file used by `m/find-file`.
@@ -104,6 +104,7 @@ a message with the copied command."
     (kill-new cmd)
     (message "Copied: %s" cmd)))
 
+;;;###autoload
 (defun m/uuid ()
   (let ((uuidcmd (cl-find-if #'executable-find (list "uuidgen" "dbus-uuidgen"))))
     (unless uuidcmd
@@ -196,14 +197,14 @@ ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs with
   (interactive)
   (require 'consult)
   (unless (executable-find "fd")
-    (user-error "`fd' not found in `exec-path' -- run `doom env'"))
+    (user-error "`fd' not found in `exec-path'; install fd, or run `doom sync --env' from a shell where it's on PATH and restart Emacs"))
   (let* ((project (project-current))
          (proj (or (and project (project-root project))
                    (user-error "Not in a project")))
          (resolved-cand (m--project-file-candidates proj)))
     (unless resolved-cand
       (user-error "No matching files found via fd in project"))
-    (when-let ((selected (consult--read resolved-cand
+    (when-let* ((selected (consult--read resolved-cand
                                         :lookup (lambda (sel &rest _) (cdr (assoc sel resolved-cand)))
                                         ;; :initial "!test "
                                         :prompt "Find file: ")))
@@ -237,7 +238,7 @@ ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs with
 ;;;###autoload
 (defun m/show-current-path ()
   (interactive)
-  (if-let (filename (buffer-file-name (buffer-base-buffer)))
+  (if-let* ((filename (buffer-file-name (buffer-base-buffer))))
       (let ((path (abbreviate-file-name filename)))
         (message "%s" path))))
 
@@ -252,20 +253,31 @@ Preserve visual column even with tabs or shorter lines."
   (let* ((col (current-column))
          (start (line-beginning-position))
          (end (min (point-max) (1+ (line-end-position))))
-         (line-text (buffer-substring start end)))
+         (line-text (buffer-substring start end))
+         (final-nl (eq (char-before (point-max)) ?\n)))
     (delete-region start end)
     (forward-line n)
+    ;; Landed at the end of an unterminated last line: end it before inserting.
+    (when (and (eobp) (not (bolp)))
+      (insert "\n"))
     (let ((insert-point (point)))
-      (insert line-text)
+      (insert (if (string-suffix-p "\n" line-text) line-text (concat line-text "\n")))
+      ;; Keep the buffer's original final-newline state.
+      (when (and (not final-nl) (eq (char-before (point-max)) ?\n))
+        (save-excursion
+          (goto-char (point-max))
+          (delete-char -1)))
       (goto-char insert-point)
       (move-to-column col t))))  ; ← t pads with spaces if needed
 
+;;;###autoload
 (defun m--drag-line (n)
   "Drag the current line up or down by N lines."
   (if mark-active
       nil
     (m--drag-1-line n)))
 
+;;;###autoload
 (defun m--open-lines (n)
   "Like `open-line' but does not enforce pointer position.
 If N is negative, insert N lines above."
@@ -287,6 +299,8 @@ If a `### vars` or `### globals` block exists earlier in the buffer, its
 contents will be prepended so common shell variables (e.g., token=...) can be centralized."
   (interactive)
   (save-excursion
+    ;; Move off column 0 so a header at point counts as the start header.
+    (end-of-line)
     (unless (re-search-backward "^###" nil t)
       (user-error "No '###' start header found"))
     ;; mark the current subtree and capture its text
@@ -392,13 +406,16 @@ If an existing = result is present at the end of the region, automatically remov
                    (string-trim-right (substring orig 0 eq-pos))
                  (string-trim orig))))
     ;; If there was an existing "= result" appended, remove it from buffer
-    (when eq-pos
-      (let ((del-start (+ beg eq-pos)))
-        (delete-region del-start end)
-        (setq end del-start)))
     (unless (and expr (not (string= expr "")))
       (user-error "No expression to evaluate"))
+    ;; Evaluate before touching the buffer; calc-eval returns (POS MSG) on error.
     (let ((result (calc-eval expr)))
+      (when (consp result)
+        (user-error "calc: %s" (cadr result)))
+      (when eq-pos
+        (let ((del-start (+ beg eq-pos)))
+          (delete-region del-start end)
+          (setq end del-start)))
       (save-excursion
         (goto-char end)
         (insert " = " result)))))

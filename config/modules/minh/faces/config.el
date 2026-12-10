@@ -7,7 +7,10 @@
 (setq doom-theme 'modus-operandi)
 
 (custom-set-faces!
-  '(font-lock-comment-face :foreground "DarkGray" :slant italic))
+  '(font-lock-comment-face :inherit shadow :slant italic)
+  '(diff-hl-insert :inherit success)
+  '(diff-hl-delete :inherit error)
+  '(diff-hl-change :inherit warning))
 
 (setq doom-font
       ;; `find-font' needs a graphical display.  In a daemon started before
@@ -22,7 +25,3 @@
         (message "Warning: Hack font not found, falling back to Monospace")
         (font-spec :family "Monospace" :size 14)))
 
-(with-eval-after-load 'diff-hl
-  (set-face-foreground 'diff-hl-insert "green")
-  (set-face-foreground 'diff-hl-delete "red")
-  (set-face-foreground 'diff-hl-change "blue"))
