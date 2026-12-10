@@ -31,6 +31,7 @@
 (load (expand-file-name "lisp/lib/process.el" pb-test-root) nil t)
 (load (expand-file-name "lisp/doom-modules.el" pb-test-root) nil t)
 (load (expand-file-name "lisp/doom-packages.el" pb-test-root) nil t)
+(load (expand-file-name "lisp/doom-packages-bump.el" pb-test-root) nil t)
 (defun doom-version () "0")
 (load (expand-file-name "lisp/doom-profiles.el" pb-test-root) nil t)
 
@@ -667,3 +668,70 @@
         (should (equal (doom-packages--rewrite-pin 'foo "abcdef0" "1234567") file))
         (should (equal (pb-test--span file 1 (1+ (length expected)))
                        expected))))))
+
+
+;;; The bump workflow lives in its own file, required only by the release scripts.
+
+(defconst pb-test-bump-file "lisp/doom-packages-bump.el")
+(defconst pb-test-bump-bins '("doom-bump" "doom-rollback" "doom-upgrade"))
+
+(defun pb-test--defined-names (file)
+  "Names of the `defun' and `defconst' forms in FILE."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (let (names)
+      (condition-case nil
+          (while t
+            (let ((form (read (current-buffer))))
+              (when (and (consp form) (memq (car form) '(defun defconst)))
+                (push (symbol-name (cadr form)) names))))
+        (end-of-file names)))))
+
+(defun pb-test--fresh-emacs (&rest forms)
+  "Run the backend bootstrap, then FORMS, in a fresh `emacs --batch -Q'; return its stdout."
+  (let ((form `(progn
+                 (setq doom-emacs-dir ,doom-emacs-dir
+                       doom-core-dir ,doom-core-dir
+                       doom-user-dir ,doom-user-dir
+                       doom-data-dir ,doom-data-dir
+                       doom-local-dir ,doom-local-dir
+                       doom-module-load-path nil)
+                 (defmacro print! (&rest _) nil)
+                 (defmacro print-group! (&rest body) (macroexp-progn body))
+                 ,@(mapcar (lambda (file) `(load ,(expand-file-name file pb-test-root) nil t))
+                           '("lisp/doom-lib.el" "lisp/lib/files.el" "lisp/lib/process.el"
+                             "lisp/doom-modules.el" "lisp/doom-packages.el"))
+                 (defun doom-version () "0")
+                 (load ,(expand-file-name "lisp/doom-profiles.el" pb-test-root) nil t)
+                 ,@forms)))
+    (with-temp-buffer
+      (should (eql 0 (call-process (expand-file-name invocation-name invocation-directory)
+                                   nil t nil "--batch" "-Q" "--eval" (prin1-to-string form))))
+      (buffer-string))))
+
+(ert-deftest pb-test-backend-does-not-need-bump-file ()
+  (should (equal (pb-test--fresh-emacs
+                  `(prin1 (list (list (featurep 'doom-packages-bump)
+                                      (fboundp 'doom-packages-bump)
+                                      (fboundp 'doom-packages-ensure))
+                                (progn
+                                  (load ,(expand-file-name pb-test-bump-file pb-test-root) nil t)
+                                  (list (featurep 'doom-packages-bump)
+                                        (fboundp 'doom-packages-bump))))))
+                 "((nil nil t) (t t))")))
+
+(ert-deftest pb-test-bin-scripts-require-bump-file ()
+  (let* ((names (pb-test--defined-names (expand-file-name pb-test-bump-file pb-test-root)))
+         (bin-dir (expand-file-name "bin" pb-test-root))
+         (require-form "(require 'doom-packages-bump)")
+         (callers nil))
+    (dolist (name (directory-files bin-dir nil "\\`doom-"))
+      (let ((text (with-temp-buffer
+                    (insert-file-contents (expand-file-name name bin-dir))
+                    (buffer-string))))
+        (when (or (member name pb-test-bump-bins)
+                  (cl-some (lambda (fn) (string-match-p (concat "\\_<" (regexp-quote fn) "\\_>") text))
+                           names))
+          (push name callers)
+          (should (string-match-p (regexp-quote require-form) text)))))
+    (message "bin scripts that need doom-packages-bump: %S" (reverse callers))))

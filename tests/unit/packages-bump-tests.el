@@ -35,6 +35,7 @@
 (load (expand-file-name "lisp/lib/process.el" pbt-root) nil t)
 (load (expand-file-name "lisp/doom-modules.el" pbt-root) nil t)
 (load (expand-file-name "lisp/doom-packages.el" pbt-root) nil t)
+(load (expand-file-name "lisp/doom-packages-bump.el" pbt-root) nil t)
 
 (defconst pbt-git-env
   '("GIT_CONFIG_GLOBAL=/dev/null" "GIT_CONFIG_NOSYSTEM=1"
