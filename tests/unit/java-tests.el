@@ -99,9 +99,39 @@
            ,@body)
        (delete-directory doom-cache-dir t))))
 
+(defconst java-tests--jdt-maven-uri
+  "jdt://contents/guava-33.0.0-jre.jar/com.google.common.collect/ImmutableList.class?=demo/x")
+
 (ert-deftest java/jdt-uri-handler-registered ()
-  (should (eq (find-file-name-handler java-tests--jdt-uri 'insert-file-contents)
+  ;; No `.jar/' in the name, so tramp-archive's regexp cannot compete.
+  (should (eq (find-file-name-handler "jdt://contents/java.base/java.util/List.class?=x"
+                                      'insert-file-contents)
               '+java/eglot-jdt-uri-handler)))
+
+(ert-deftest java/jdt-maven-uri-routed-after-tramp-archive ()
+  (require 'tramp-archive)
+  (let (calls)
+    (java-tests--with-jdt-server calls
+      (let ((path (file-truename java-tests--jdt-maven-uri)))
+        (should (string-prefix-p (expand-file-name "eglot-java" doom-cache-dir) path))
+        (should (equal (with-temp-buffer (insert-file-contents path) (buffer-string))
+                       "class String {}"))
+        (should (= (length calls) 1))
+        (should (eq (nth 1 (car calls)) :java/classFileContents))
+        (should (equal (nth 2 (car calls)) (list :uri java-tests--jdt-maven-uri)))))))
+
+(ert-deftest java/jdt-advice-installed ()
+  (require 'tramp-archive)
+  (should (advice-member-p #'+java--jdt-before-tramp-archive 'tramp-archive-file-name-handler)))
+
+(ert-deftest java/tramp-archive-still-handles-real-archives ()
+  (require 'tramp-archive)
+  (let (calls)
+    (java-tests--with-jdt-server calls
+      (should (eq (find-file-name-handler "/tmp/x.jar/foo.txt" 'file-exists-p)
+                  'tramp-archive-file-name-handler))
+      (should-not (file-exists-p "/tmp/nonexistent-ldt.jar/foo.txt"))
+      (should-not calls))))
 
 (ert-deftest java/jdt-uri-handler-fetches-and-caches ()
   (let (calls)
