@@ -2,14 +2,14 @@
 
 (require 'ert)
 
-(defconst clct-root
-  (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst clct-root th-root)
 
 (defvar doom-local-dir (file-name-as-directory (make-temp-file "clct-local" t)))
 (add-hook 'kill-emacs-hook (lambda () (delete-directory doom-local-dir t)))
 
 (load (expand-file-name "lisp/doom.el" clct-root) nil t)
-(load (expand-file-name "lisp/doom-lib.el" clct-root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/doom-cli.el" clct-root) nil t)
 
 (defun clct--write (obj)

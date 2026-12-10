@@ -5,8 +5,8 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst pb-test-root
-  (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst pb-test-root th-root)
 
 (defvar doom-emacs-dir (file-name-as-directory pb-test-root))
 (defvar doom-core-dir (expand-file-name "lisp/" pb-test-root))
@@ -26,7 +26,7 @@
   (defmacro print! (&rest _) nil)
   (defmacro print-group! (&rest body) (macroexp-progn body)))
 
-(load (expand-file-name "lisp/doom-lib.el" pb-test-root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/files.el" pb-test-root) nil t)
 (load (expand-file-name "lisp/lib/process.el" pb-test-root) nil t)
 (load (expand-file-name "lisp/doom-modules.el" pb-test-root) nil t)

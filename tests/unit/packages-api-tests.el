@@ -5,8 +5,8 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst pa-test-root
-  (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst pa-test-root th-root)
 
 (defvar doom-emacs-dir pa-test-root)
 (defvar doom-core-dir (expand-file-name "lisp/" pa-test-root))
@@ -20,7 +20,7 @@
             (delete-directory doom-user-dir t)
             (delete-directory pa-test-modules-dir t)))
 
-(load (expand-file-name "lisp/doom-lib.el" pa-test-root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/doom-modules.el" pa-test-root) nil t)
 (load (expand-file-name "lisp/doom-packages.el" pa-test-root) nil t)
 

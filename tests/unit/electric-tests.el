@@ -2,13 +2,13 @@
 
 (require 'ert)
 
-(defconst et--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst et--root th-root)
 
 (defun et--path (rel) (expand-file-name rel et--root))
 
 (defvar doom-first-buffer-hook nil)
-(load (et--path "lisp/doom-lib.el") nil t)
+(th-load-core)
 (unless (fboundp 'modulep!) (defmacro modulep! (&rest _) nil))
 (unless (fboundp 'use-package!) (defmacro use-package! (&rest _) nil))
 (load (et--path "modules/emacs/electric/autoload.el") nil t)

@@ -4,10 +4,10 @@
 (require 'cl-lib)
 (require 'project)
 
-(defconst mgo--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mgo--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" mgo--root) nil t)
+(th-load-core)
 (load (expand-file-name "modules/lang/go/autoload.el" mgo--root) nil t)
 
 ;; config.el only needs these two macros to load: record the keybinds, skip the package.

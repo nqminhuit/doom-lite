@@ -4,10 +4,10 @@
 (require 'cl-lib)
 (require 'display-line-numbers)
 
-(defconst lui--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst lui--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" lui--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/buffers.el" lui--root) nil t)
 (load (expand-file-name "lisp/lib/ui.el" lui--root) nil t)
 

@@ -4,8 +4,8 @@
 (require 'calendar)
 (require 'cl-lib)
 
-(defconst st--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst st--root th-root)
 
 (load (expand-file-name "tests/config-dir.el" st--root) nil t)
 (tcd-load "modules/minh/dashboard/config.el")

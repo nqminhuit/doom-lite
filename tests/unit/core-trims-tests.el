@@ -3,8 +3,8 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst core-trims-test--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst core-trims-test--root th-root)
 
 (load (expand-file-name "tests/config-dir.el" core-trims-test--root) nil t)
 

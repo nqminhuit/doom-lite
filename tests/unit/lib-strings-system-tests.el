@@ -3,10 +3,10 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst lst--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst lst--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" lst--root) nil t)
+(th-load-core)
 (dolist (lib '("process" "files" "strings" "system"))
   (load (expand-file-name (format "lisp/lib/%s.el" lib) lst--root) nil t))
 

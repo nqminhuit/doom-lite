@@ -4,12 +4,12 @@
 (require 'cl-lib)
 (require 'xref)
 
-(defconst mlt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mlt--root th-root)
 
 (defun mlt--path (rel) (expand-file-name rel mlt--root))
 
-(load (mlt--path "lisp/doom-lib.el") nil t)
+(th-load-core)
 (unless (boundp 'doom-profile-state-dir)
   (defvar doom-profile-state-dir (make-temp-file "mlt-state" t)))
 (dolist (f '("text" "strings" "files" "buffers" "projects"))

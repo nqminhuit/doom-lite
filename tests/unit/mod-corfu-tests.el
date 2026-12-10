@@ -3,10 +3,10 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst mcf--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mcf--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" mcf--root) nil t)
+(th-load-core)
 
 ;; Corfu and cape are absent in CI; declare the state the module reads.
 (defvar corfu-separator ?\s)

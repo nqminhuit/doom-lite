@@ -2,8 +2,8 @@
 
 (require 'ert)
 
-(defconst clit--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst clit--root th-root)
 
 (defun clit--read (file)
   (with-temp-buffer

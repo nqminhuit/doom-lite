@@ -3,17 +3,14 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst wst--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst wst--root th-root)
 
 (defun wst--path (rel) (expand-file-name rel wst--root))
 
-(load (wst--path "tests/packages-paths.el") nil t)
 ;; Evil is only needed by the ex-command wrappers; it is absent without synced packages.
-(dolist (pkg '("evil" "goto-chg"))
-  (let ((dir (tpp-build-dir wst--root pkg)))
-    (when (file-directory-p dir) (add-to-list 'load-path dir))))
-(load (wst--path "lisp/doom-lib.el") nil t)
+(th-add-evil-to-load-path)
+(th-load-core)
 (unless (boundp 'doom-profile-state-dir)
   (defvar doom-profile-state-dir (make-temp-file "wst-state" t)))
 (load (wst--path "lisp/doom-projects.el") nil t)

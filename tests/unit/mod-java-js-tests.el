@@ -4,10 +4,10 @@
 (require 'cl-lib)
 (require 'project)
 
-(defconst mjj--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mjj--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" mjj--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/projects.el" mjj--root) nil t)
 (load (expand-file-name "lisp/lib/buffers.el" mjj--root) nil t)
 (load (expand-file-name "modules/lang/java/autoload/java.el" mjj--root) nil t)

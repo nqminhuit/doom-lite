@@ -2,8 +2,8 @@
 
 (require 'ert)
 
-(defconst envt-root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst envt-root th-root)
 
 (defconst envt-script (expand-file-name "bin/doom-env" envt-root))
 
@@ -11,7 +11,7 @@
 (add-hook 'kill-emacs-hook (lambda () (delete-directory doom-local-dir t)))
 
 (load (expand-file-name "lisp/doom.el" envt-root) nil t)
-(load (expand-file-name "lisp/doom-lib.el" envt-root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/doom-cli.el" envt-root) nil t)
 (cl-letf (((symbol-function 'run!) #'ignore))
   (load envt-script nil t))

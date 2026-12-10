@@ -4,12 +4,12 @@
 (require 'cl-lib)
 (require 'eglot)
 
-(defconst mlsp--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mlsp--root th-root)
 
 (defun mlsp--path (rel) (expand-file-name rel mlsp--root))
 
-(load (mlsp--path "lisp/doom-lib.el") nil t)
+(th-load-core)
 (dolist (f '("debug" "popup"))
   (load (mlsp--path (format "lisp/lib/%s.el" f)) nil t))
 

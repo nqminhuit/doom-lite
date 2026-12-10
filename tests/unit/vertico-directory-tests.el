@@ -4,7 +4,8 @@
 (require 'cl-lib)
 (require 'subr-x)
 
-(defconst vdt-root (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst vdt-root th-root)
 (defconst vdt-config (expand-file-name "modules/completion/vertico/config.el" vdt-root))
 
 (defun vdt--forms ()

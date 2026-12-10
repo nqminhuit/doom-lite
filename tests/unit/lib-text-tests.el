@@ -4,15 +4,12 @@
 (require 'cl-lib)
 (require 'subr-x)
 
-(defconst ltt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst ltt--root th-root)
 
-(load (expand-file-name "tests/packages-paths.el" ltt--root) nil t)
-(dolist (pkg '("evil" "goto-chg"))
-  (let ((dir (tpp-build-dir ltt--root pkg)))
-    (when (file-directory-p dir) (add-to-list 'load-path dir))))
+(th-add-evil-to-load-path)
 
-(load (expand-file-name "lisp/doom-lib.el" ltt--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/text.el" ltt--root) nil t)
 
 (defmacro ltt--with-buffer (mode content &rest body)

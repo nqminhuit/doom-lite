@@ -7,10 +7,10 @@
 (require 'cl-lib)
 (require 'vc-hooks)
 
-(defconst mvg--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mvg--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" mvg--root) nil t)
+(th-load-core)
 (load (expand-file-name "modules/ui/vc-gutter/autoload/diff-hl.el" mvg--root) nil t)
 
 ;; The debounced updater sits inside nested `use-package!' and `add-hook!' forms, so its

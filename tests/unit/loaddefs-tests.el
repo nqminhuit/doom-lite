@@ -4,8 +4,8 @@
 (require 'cl-lib)
 (require 'subr-x)
 
-(defconst ldt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst ldt--root th-root)
 
 (defvar ldt--bootstrap
   (format "(progn
