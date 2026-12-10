@@ -1014,6 +1014,8 @@ windows, switch to `doom-fallback-buffer'. Otherwise, delegate to original
     (run-hooks 'after-setting-font-hook))
   (put 'doom-font 'initialized t))
 
+(declare-function dbus-call-method "dbus")
+
 (defun doom--dark-mode-p ()
   "Return non-nil if the OS is in dark-mode."
   (cond ((and (featurep :system 'linux)
@@ -1246,6 +1248,7 @@ with `set-indent-vars!'."
   ;;   single buffer and, at maximum, ~10 x F buffers, where F = number of open
   ;;   frames (after all, when do you ever have more than 10 windows in any
   ;;   single frame?).
+  (defvar doom-auto-revert-mode) ; the compiler can't see the one define-minor-mode adds below
   (define-minor-mode doom-auto-revert-mode
     "A more performant alternative to `global-auto-revert-mode'."
     :global t
@@ -1581,7 +1584,7 @@ the unwritable tidbits."
   (defvar-local doom--so-long-fns nil)
 
   (add-to-list 'so-long-action-alist
-               (list #'doom-so-long-activate "Enable so-long-mode or so-long-minor-mode"
+               (list 'doom-so-long-activate "Enable so-long-mode or so-long-minor-mode"
                      (fn! (funcall (or (car doom--so-long-fns) #'ignore)))
                      (fn! (funcall (or (cdr doom--so-long-fns) #'ignore)))))
 
@@ -1693,6 +1696,7 @@ and whether the line count of the buffer exceeds that matching entry in
       (defun doom-reset-which-key-replacements-h ()
         (setq which-key-replacement-alist (get 'which-key-replacement-alist 'initial-value))))
 
+    (defvar doom-localleader-key) ; defined by the keybinds module
     (which-key-add-key-based-replacements doom-localleader-key "<localleader>")
     ;; Remove doom/ and +MODULE/ from commands. However, this requires upstream to
     ;; define commands with descriptive names!

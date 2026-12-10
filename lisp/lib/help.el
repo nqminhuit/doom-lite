@@ -1,5 +1,7 @@
 ;;; lisp/lib/help.el -*- lexical-binding: t; -*-
 
+(declare-function consult--ripgrep-make-builder "consult")
+
 ;;
 ;;; * Helpers
 
@@ -81,10 +83,10 @@ selection of all minor-modes, active or not."
            `(metadata (category . minor-mode))
          (complete-with-action action (doom-active-minor-modes) str pred))))))
   (cl-check-type mode (or string symbol))
-  (let ((symbol
-         (cond ((stringp mode) (intern mode))
-               ((symbolp mode) mode)))
-        (fn (if (fboundp symbol) #'describe-function #'describe-variable)))
+  (let* ((symbol
+          (cond ((stringp mode) (intern mode))
+                ((symbolp mode) mode)))
+         (fn (if (fboundp symbol) #'describe-function #'describe-variable)))
     (funcall (or (command-remapping fn) fn)
              symbol)))
 
@@ -291,11 +293,11 @@ If prefix arg is present, refresh the cache."
           (_ (insert "Not installed")))
         (insert "\n")
 
-        (when-let
-            (modules
-             (or (doom-package-get package :modules)
-                 (plist-get (cdr (assq package (doom-package-list 'all)))
-                            :modules)))
+        (when-let*
+            ((modules
+              (or (doom-package-get package :modules)
+                  (plist-get (cdr (assq package (doom-package-list 'all)))
+                             :modules))))
           (package--print-help-section "Modules")
           (insert "Declared by the following Doom modules:\n")
           (dolist (m modules)
