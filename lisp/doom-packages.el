@@ -46,10 +46,33 @@ package's name as a symbol, and whose CDR is the plist supplied to its
 (defvar doom-packages-dir nil
   "Where repos and build dirs live. Defaults to packages/ under `doom-local-dir'.")
 
-(defvar doom-packages-host-urls
-  '((github   . "https://github.com/%s.git")
-    (codeberg . "https://codeberg.org/%s.git"))
-  "Alist mapping a recipe's :host to the format of its remote URL.")
+(defconst doom-packages--default-host 'github "The recipe :host used when a recipe names none.")
+
+(defconst doom-packages-hosts
+  '((github   :clone "https://github.com/%s.git"
+              :web "https://github.com/%s"
+              :compare "https://github.com/%s/compare/%s...%s")
+    (codeberg :clone "https://codeberg.org/%s.git"
+              :web "https://codeberg.org/%s"
+              :compare "https://codeberg.org/%s/compare/%s...%s"))
+  "Alist of (HOST :clone FMT :web FMT :compare FMT) for the supported recipe hosts.
+FMT takes the repo \"owner/name\"; :compare also takes the old and new revision.")
+
+(defvar doom-packages-host-urls nil
+  "Alist of (HOST . FORMAT) overriding the :clone format of `doom-packages-hosts'.")
+
+(defun doom-packages--recipe-host (recipe)
+  "The :host symbol of RECIPE, with the default applied."
+  (or (plist-get recipe :host) doom-packages--default-host))
+
+(defun doom-packages--host-url (host kind &rest args)
+  "Format HOST's url of KIND (:clone, :web or :compare) with ARGS."
+  (let ((spec (cdr (assq host doom-packages-hosts))))
+    (unless spec (error "unknown recipe :host %S" host))
+    (apply #'format
+           (or (and (eq kind :clone) (alist-get host doom-packages-host-urls))
+               (plist-get spec kind))
+           args)))
 
 (defconst doom-packages--default-files
   '("*.el" "lisp/*.el"
@@ -132,7 +155,7 @@ package's name as a symbol, and whose CDR is the plist supplied to its
 ;;; ** Recipes and stage-1 rules
 
 (defun doom-packages--normalize-recipe (recipe)
-  (list :host (or (plist-get recipe :host) 'github)
+  (list :host (doom-packages--recipe-host recipe)
         :repo (plist-get recipe :repo)
         :files (if (plist-member recipe :files)
                    (plist-get recipe :files)
@@ -155,9 +178,9 @@ package's name as a symbol, and whose CDR is the plist supplied to its
   (cl-loop for (key _) on recipe by #'cddr
            unless (memq key doom-packages--recipe-keys)
            do (doom-packages--error package "unknown recipe key %S" key))
-  (let ((host (or (plist-get recipe :host) 'github))
+  (let ((host (doom-packages--recipe-host recipe))
         (repo (plist-get recipe :repo)))
-    (unless (assq host doom-packages-host-urls)
+    (unless (assq host doom-packages-hosts)
       (doom-packages--error package "unknown recipe :host %S" host))
     (unless (and (stringp repo) (string-match-p "\\`[^/ ]+/[^/ ]+\\'" repo))
       (doom-packages--error package "recipe :repo must be \"owner/name\", got %S" repo)))
@@ -175,7 +198,7 @@ package's name as a symbol, and whose CDR is the plist supplied to its
         (let* ((repo (plist-get recipe :repo))
                (key (file-name-nondirectory repo))
                (seen (cdr (assoc key repos)))
-               (id (format "%s:%s" (or (plist-get recipe :host) 'github) repo)))
+               (id (format "%s:%s" (doom-packages--recipe-host recipe) repo)))
           (cond ((null seen) (push (list key id (downcase pin) name) repos))
                 ((not (equal (car seen) id))
                  (doom-packages--error
@@ -194,9 +217,9 @@ PLIST has :remote, :pin and :packages."
              (key (file-name-nondirectory (plist-get recipe :repo)))
              (entry (or (assoc key repos)
                         (car (push (cons key
-                                         (list :remote (format (alist-get (plist-get recipe :host)
-                                                                          doom-packages-host-urls)
-                                                               (plist-get recipe :repo))
+                                         (list :remote (doom-packages--host-url
+                                                       (doom-packages--recipe-host recipe)
+                                                       :clone (plist-get recipe :repo))
                                                :pin (downcase (doom-package-get name :pin))))
                                    repos)))))
         (setcdr entry (plist-put (cdr entry) :packages
@@ -875,11 +898,10 @@ keys."
   (or (get package 'homepage)
       (put package 'homepage
            (or (when-let* ((repo (doom-package-recipe package :repo)))
-                 (format "https://%s/%s"
-                         (pcase (doom-package-recipe package :host)
-                           ('codeberg "codeberg.org")
-                           (_ "github.com"))
-                         repo))
+                 (doom-packages--host-url
+                  (if (eq (doom-package-recipe package :host) 'codeberg)
+                      'codeberg doom-packages--default-host)
+                  :web repo))
                (when-let* ((location (locate-library (symbol-name package))))
                  (with-temp-buffer
                    (if (string-match-p "\\.gz$" location)
