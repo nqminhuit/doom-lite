@@ -581,3 +581,91 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
           (let ((err (should-error (doom-packages--read file) :type 'user-error)))
             (should (equal (cadr err) "Pin is 100%"))))
       (delete-file file))))
+
+
+;;; Active install detection
+
+(defvar pbt--home nil "Temp HOME for the `active-install-p' tests.")
+
+(defun pbt--env-with-home (home)
+  "`process-environment' with HOME set to HOME and XDG_CONFIG_HOME unset."
+  (cons (concat "HOME=" home)
+        (cl-remove-if (lambda (e) (string-prefix-p "XDG_CONFIG_HOME=" e))
+                      process-environment)))
+
+(defun pbt--xdg-env (dir)
+  "`process-environment' with XDG_CONFIG_HOME set to DIR, on top of the current one."
+  (cons (concat "XDG_CONFIG_HOME=" dir) process-environment))
+
+(defmacro pbt--with-home (&rest body)
+  "Run BODY with `pbt--home' bound to a fresh temp HOME, and HOME bound to it."
+  (declare (indent 0))
+  `(let* ((pbt--home (file-name-as-directory (make-temp-file "pbt-home" t)))
+          (process-environment (pbt--env-with-home pbt--home)))
+     (unwind-protect
+         (progn
+           (should (string-prefix-p pbt--home (expand-file-name "~/")))
+           ,@body)
+       (delete-directory pbt--home t))))
+
+(ert-deftest active-install-p/xdg-dir-matches ()
+  (pbt--with-home
+    (let* ((cfg (concat pbt--home "cfg/"))
+           (active (concat cfg "emacs/"))
+           (process-environment (pbt--xdg-env cfg))
+           (doom-emacs-dir active))
+      (make-directory active t)
+      (should (doom-packages--active-install-p)))))
+
+(ert-deftest active-install-p/symlinked-xdg-dir-matches ()
+  (pbt--with-home
+    (let* ((cfg (concat pbt--home "cfg/"))
+           (checkout (concat pbt--home "checkout/"))
+           (process-environment (pbt--xdg-env cfg))
+           (doom-emacs-dir checkout))
+      (make-directory cfg t)
+      (make-directory checkout t)
+      (make-symbolic-link (directory-file-name checkout) (concat cfg "emacs"))
+      (should (doom-packages--active-install-p)))))
+
+(ert-deftest active-install-p/other-checkout-is-not-active ()
+  (pbt--with-home
+    (let* ((cfg (concat pbt--home "cfg/"))
+           (checkout (concat pbt--home "checkout/"))
+           (scratch (concat pbt--home "scratch/"))
+           (process-environment (pbt--xdg-env cfg))
+           (doom-emacs-dir scratch))
+      (make-directory cfg t)
+      (make-directory checkout t)
+      (make-directory scratch t)
+      (make-symbolic-link (directory-file-name checkout) (concat cfg "emacs"))
+      (should-not (doom-packages--active-install-p)))))
+
+(ert-deftest active-install-p/legacy-emacs-d-wins ()
+  (pbt--with-home
+    (let* ((cfg (concat pbt--home "cfg/"))
+           (xdg (concat cfg "emacs/"))
+           (legacy (concat pbt--home ".emacs.d/"))
+           (process-environment (pbt--xdg-env cfg)))
+      (make-directory xdg t)
+      (make-directory legacy t)
+      (let ((doom-emacs-dir xdg))
+        (should-not (doom-packages--active-install-p)))
+      (let ((doom-emacs-dir legacy))
+        (should (doom-packages--active-install-p))))))
+
+(ert-deftest active-install-p/missing-active-dir ()
+  (pbt--with-home
+    (let* ((cfg (concat pbt--home "cfg/"))
+           (process-environment (pbt--xdg-env cfg))
+           (doom-emacs-dir (concat cfg "emacs/")))
+      (should-not (doom-packages--active-install-p)))))
+
+(ert-deftest active-install-p/xdg-unset-defaults-to-dot-config ()
+  (pbt--with-home
+    (let ((active (concat pbt--home ".config/emacs/"))
+          (doom-emacs-dir (concat pbt--home ".config/emacs/")))
+      (make-directory active t)
+      (should (doom-packages--active-install-p)))))
+
+;;; packages-bump-tests.el ends here

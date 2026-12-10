@@ -110,4 +110,49 @@
   (tcd-config-dir)
   (should (eq initial-buffer-choice #'m-startup-buffer)))
 
+;;; the startup calendar
+
+(defun st--calendar-text (time)
+  "Text of `m--startup-calendar' with `current-time' returning TIME."
+  (cl-letf (((symbol-function 'current-time) (lambda () time)))
+    (with-temp-buffer
+      (m--startup-calendar)
+      (st--buffer-string-no-props))))
+
+(defun st--calendar-layout-check (time month-name first-day last-day)
+  "Check the grid for TIME: MONTH-NAME heads it, day 1 sits in column FIRST-DAY, LAST-DAY ends it."
+  (let* ((text (st--calendar-text time))
+         (lines (split-string text "\n"))
+         (header-idx (cl-position-if (lambda (l) (string-match-p "Su +Mo" l)) lines))
+         (first-row (nth (1+ header-idx) lines))
+         (tokens (split-string text)))
+    (should (string-match-p (regexp-quote month-name) text))
+    ;; Each cell is 4 wide; the day is right-aligned in its cell, after the one-space indent.
+    (should (= (string-match "\\b1\\b" first-row) (+ 1 (* 4 first-day) 2)))
+    (should (equal (car (last tokens)) last-day))
+    (should-not (member (number-to-string (1+ (string-to-number last-day))) tokens))))
+
+(ert-deftest dashboard/calendar-does-not-load-calendar ()
+  (let* ((home (file-name-as-directory (make-temp-file "st-home" t)))
+         (file (expand-file-name "modules/minh/dashboard/config.el" (tcd-config-dir)))
+         (form (format "(progn (load %S nil t) (with-temp-buffer (m--startup-calendar)) (princ (concat \"CALENDAR=\" (if (featurep 'calendar) \"t\" \"nil\"))))" file))
+         (default-directory home)
+         (process-environment (cons (concat "HOME=" home) process-environment)))
+    (unwind-protect
+        (with-temp-buffer
+          (should (eql 0 (call-process (expand-file-name invocation-name invocation-directory)
+                                       nil t nil "-Q" "--batch" "--eval" form)))
+          (should (string-match-p "CALENDAR=nil" (buffer-string))))
+      (delete-directory home t))))
+
+(ert-deftest dashboard/calendar-layout-2026-03 ()
+  ;; 2026-03-01 is a Sunday; March has 31 days.
+  (st--calendar-layout-check (encode-time (list 0 0 12 15 3 2026))
+                             "March 2026" 0 "31"))
+
+(ert-deftest dashboard/calendar-layout-2024-02 ()
+  ;; 2024-02-01 is a Thursday; leap February has 29 days.
+  (st--calendar-layout-check (encode-time (list 0 0 12 10 2 2024))
+                             "February 2024" 4 "29"))
+
 ;;; startup-tests.el ends here
