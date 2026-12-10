@@ -3,6 +3,8 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'loaddefs-gen)
+;; Else loaddefs-gen loads transients.el for its prefix macro and cannot open it.
+(require 'transient)
 
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 (defconst minh-autoload-test--root th-root)
@@ -12,10 +14,18 @@
 (defun minh-autoload-test--files (regexp)
   (directory-files-recursively (tcd-config-dir) regexp))
 
+(defun minh-autoload-test--autoload-file-p (file)
+  "Whether FILE is a module's autoload.el or one of its autoload/*.el parts."
+  (string-match-p "/autoload\\(\\.el\\|/[^/]+\\.el\\)\\'" file))
+
+(defun minh-autoload-test--autoload-files ()
+  (cl-remove-if-not #'minh-autoload-test--autoload-file-p
+                    (minh-autoload-test--files "\\.el\\'")))
+
 (defun minh-autoload-test--defuns ()
   "Every `defun' name in the minh autoload.el files."
   (let (names)
-    (dolist (f (minh-autoload-test--files "\\`autoload\\.el\\'"))
+    (dolist (f (minh-autoload-test--autoload-files))
       (with-temp-buffer
         (insert-file-contents f)
         (while (re-search-forward "^(defun \\([^ ()]+\\)" nil t)
@@ -25,7 +35,7 @@
 (defun minh-autoload-test--interactive-defuns ()
   "Every interactive `defun' name in the minh autoload.el files."
   (let (names)
-    (dolist (f (minh-autoload-test--files "\\`autoload\\.el\\'"))
+    (dolist (f (minh-autoload-test--autoload-files))
       (with-temp-buffer
         (insert-file-contents f)
         (while (re-search-forward "^(defun " nil t)
@@ -38,7 +48,7 @@
 (defun minh-autoload-test--bound ()
   "Defuns from the autoload files that the config quotes with ' or #'."
   (let ((defs (minh-autoload-test--defuns)) quoted)
-    (dolist (f (cl-remove-if (lambda (f) (string-match-p "/autoload\\.el\\'" f))
+    (dolist (f (cl-remove-if #'minh-autoload-test--autoload-file-p
                              (minh-autoload-test--files "\\.el\\'")))
       (with-temp-buffer
         (insert-file-contents f)
@@ -51,14 +61,19 @@
     (dolist (c '("m/catcmd" "m/select-text-line" "gis/find-modified-files"))
       (should (member c bound)))))
 
+(defun minh-autoload-test--generate-loaddefs (out)
+  "Write the loaddefs for every autoload file to OUT, named relative to OUT's directory."
+  (let ((default-directory (file-name-directory out)))
+    (loaddefs-generate (mapcar #'file-name-directory (minh-autoload-test--autoload-files))
+                       out nil nil nil t)))
+
 (defun minh-autoload-test--missing-after-loaddefs (symbols)
   "Names in SYMBOLS that are not `fboundp' after loading only generated loaddefs."
   (let ((out (make-temp-file "minh-loaddefs" nil ".el"))
-        (dirs (mapcar #'file-name-directory (minh-autoload-test--files "\\`autoload\\.el\\'")))
         missing)
     (unwind-protect
         (progn
-          (loaddefs-generate dirs out nil nil nil t)
+          (minh-autoload-test--generate-loaddefs out)
           (let ((emacs (expand-file-name invocation-name invocation-directory)))
             (with-temp-buffer
               (let ((status (call-process
@@ -75,12 +90,12 @@
 
 (ert-deftest minh-autoload/all-interactive-commands-are-fboundp-from-loaddefs-alone ()
   (let ((cmds (minh-autoload-test--interactive-defuns)))
-    (dolist (c '("gis/create-branch" "gis/push" "gis/fetch" "gis/pull"))
+    (dolist (c '("gis/create-branch" "gis/push" "gis/fetch" "gis/pull" "gis/checkout" "gis/rebase-origin"))
       (should (member c cmds)))
     (should-not (minh-autoload-test--missing-after-loaddefs cmds))))
 
 (ert-deftest minh-autoload/no-dead-autodef-cookies ()
-  (dolist (f (minh-autoload-test--files "\\`autoload\\.el\\'"))
+  (dolist (f (minh-autoload-test--autoload-files))
     (with-temp-buffer
       (insert-file-contents f)
       (should-not (search-forward ";;;###autodef" nil t)))))
@@ -91,5 +106,26 @@
     (dolist (name '("m/uuid" "m--drag-line" "m--open-lines"))
       (goto-char (point-min))
       (should (re-search-forward (format "^;;;###autoload\n(defun %s " (regexp-quote name)) nil t)))))
+
+(defconst minh-autoload-test--gis-prefixes
+  '("gis-dispatch" "gis-dispatch-f" "gis-dispatch-branch"
+    "gis-dispatch-pull" "gis-dispatch-rebase" "gis-dispatch-push"))
+
+(ert-deftest minh-autoload/gis-prefixes-autoload-to-commands ()
+  (let ((out (make-temp-file "minh-loaddefs" nil ".el")))
+    (unwind-protect
+        (progn
+          (minh-autoload-test--generate-loaddefs out)
+          (with-temp-buffer
+            ;; The loaddefs names files relative to its directory; load-path lets the subprocess resolve them.
+            (let ((status (call-process
+                           (expand-file-name invocation-name invocation-directory) nil t nil
+                           "--batch" "-Q" "-l" out "--eval"
+                           (format "(progn (add-to-list 'load-path %S) (princ (format \"%%S\" (list (mapcar (lambda (s) (autoloadp (symbol-function (intern s)))) '%S) (commandp (autoload-do-load (symbol-function 'gis-dispatch) 'gis-dispatch))))))"
+                                   (file-name-directory out) minh-autoload-test--gis-prefixes))))
+              (should (eql status 0))
+              (should (equal (car (read-from-string (buffer-string)))
+                             (list (mapcar (lambda (_) t) minh-autoload-test--gis-prefixes) t))))))
+      (delete-file out))))
 
 ;;; minh-autoload-tests.el ends here
