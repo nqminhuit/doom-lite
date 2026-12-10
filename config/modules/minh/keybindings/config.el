@@ -25,7 +25,8 @@
  ;; various :after maps (from config.el root)
  ;; -----------------------------------------------------------------
  (:after eshell :map eshell-mode-map :i "C-r" #'consult-history) ;; experiment 09:57:23 2025-06-10
- (:after consult :n "]e" #'consult-flymake)
+ ;; `]e'/`[e' stay next/previous-error (evil module); the picker lives on `]E'.
+ (:after consult :n "]E" #'consult-flymake)
  (:after evil
          :n "M-K" #'(lambda() (interactive) (m--drag-line -1))
          :n "M-J" #'(lambda() (interactive) (m--drag-line 1))
@@ -86,6 +87,7 @@
            (:prefix "h"
                     :desc "Highlight symbol at point" "h" #'highlight-symbol-at-point
                     :desc "Unhighlight all" "u" #'(lambda() (interactive) (unhighlight-regexp t)))
+           :desc "Calculator" "c" #'calc
            :desc "podman containers" "p" #'podel/list-containers
            :desc "gis status" "G" #'gis/status
            :desc "gis modified files" "g" #'gis/find-modified-files)
@@ -97,8 +99,7 @@
            :desc "List all terminals" "T" #'ghostel-list-buffers
            ;; ecoin is on everywhere via `global-ecoin-mode' -- see the root
            ;; config.el for why that is safe again.  This toggles one buffer.
-           :desc "Ecoin (this buffer)" "p" #'ecoin-mode
-           :desc "Calculator" "c" #'calc)
+           :desc "Ecoin (this buffer)" "p" #'ecoin-mode)
   (:prefix "o"
            :desc "Open project dired" "o" #'project-dired)
   :desc "Find file in project" "<SPC>" #'m/find-file
