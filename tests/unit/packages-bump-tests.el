@@ -35,6 +35,8 @@
 (load (expand-file-name "lisp/lib/process.el" pbt-root) nil t)
 (load (expand-file-name "lisp/doom-modules.el" pbt-root) nil t)
 (load (expand-file-name "lisp/doom-packages.el" pbt-root) nil t)
+;; sh.el first: doom-packages-upgrade expands the `sh!` macro when it is loaded.
+(load (expand-file-name "lisp/cli/sh.el" pbt-root) nil t)
 (load (expand-file-name "lisp/doom-packages-bump.el" pbt-root) nil t)
 
 (defconst pbt-git-env
@@ -746,7 +748,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
            (process-environment (pbt--xdg-env cfg))
            (doom-emacs-dir active))
       (make-directory active t)
-      (should (doom-packages--active-install-p)))))
+      (should (doom-packages-active-install-p)))))
 
 (ert-deftest active-install-p/symlinked-xdg-dir-matches ()
   (pbt--with-home
@@ -757,7 +759,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (make-directory cfg t)
       (make-directory checkout t)
       (make-symbolic-link (directory-file-name checkout) (concat cfg "emacs"))
-      (should (doom-packages--active-install-p)))))
+      (should (doom-packages-active-install-p)))))
 
 (ert-deftest active-install-p/other-checkout-is-not-active ()
   (pbt--with-home
@@ -770,7 +772,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (make-directory checkout t)
       (make-directory scratch t)
       (make-symbolic-link (directory-file-name checkout) (concat cfg "emacs"))
-      (should-not (doom-packages--active-install-p)))))
+      (should-not (doom-packages-active-install-p)))))
 
 (ert-deftest active-install-p/legacy-emacs-d-wins ()
   (pbt--with-home
@@ -781,22 +783,22 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (make-directory xdg t)
       (make-directory legacy t)
       (let ((doom-emacs-dir xdg))
-        (should-not (doom-packages--active-install-p)))
+        (should-not (doom-packages-active-install-p)))
       (let ((doom-emacs-dir legacy))
-        (should (doom-packages--active-install-p))))))
+        (should (doom-packages-active-install-p))))))
 
 (ert-deftest active-install-p/missing-active-dir ()
   (pbt--with-home
     (let* ((cfg (concat pbt--home "cfg/"))
            (process-environment (pbt--xdg-env cfg))
            (doom-emacs-dir (concat cfg "emacs/")))
-      (should-not (doom-packages--active-install-p)))))
+      (should-not (doom-packages-active-install-p)))))
 
 (ert-deftest active-install-p/xdg-unset-defaults-to-dot-config ()
   (pbt--with-home
     (let ((active (concat pbt--home ".config/emacs/"))
           (doom-emacs-dir (concat pbt--home ".config/emacs/")))
       (make-directory active t)
-      (should (doom-packages--active-install-p)))))
+      (should (doom-packages-active-install-p)))))
 
 ;;; packages-bump-tests.el ends here
