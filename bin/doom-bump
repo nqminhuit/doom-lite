@@ -8,7 +8,7 @@
 (defcli! bump
     ((push-pending? ("--push-pending") "Only push the last bump's commit (used internally once smoke passes)")
      (no-smoke?     ("--no-smoke") "Skip the smoke test; push right after 'doom sync'")
-     (canary?       ("--canary") "Dry run: bump in-tree pins without committing, then sync and test")
+     (canary?       ("--canary") "Canary run: rewrite in-tree pins in the working tree (no commit), then sync and test; meant for a scratch worktree")
      &args packages)
   "Bump the :pin of packages to their upstream HEAD.
 

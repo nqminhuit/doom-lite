@@ -63,7 +63,8 @@ CONFIG=${CONFIG:-$dir/config}
 
 # Grammars are installed by hand (an interactive prompt), so smoke would fail on a fresh .local; copy them read-only from $GRAMMARS.
 if [[ -d $GRAMMARS ]]; then
-  mkdir -p "$dir/.local/etc/tree-sitter" && cp --update=none "$GRAMMARS"/* "$dir/.local/etc/tree-sitter/" 2>/dev/null
+  mkdir -p "$dir/.local/etc/tree-sitter" && cp --update=none "$GRAMMARS"/* "$dir/.local/etc/tree-sitter/" 2>/dev/null ||
+    echo "warning: copying tree-sitter grammars from $GRAMMARS failed" | tee -a "$LOG" >&2
 else
   echo "canary: warning: no grammars at $GRAMMARS to copy; smoke will likely fail on missing tree-sitter grammars" | tee -a "$LOG" >&2
 fi
