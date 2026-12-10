@@ -789,12 +789,14 @@ Nil when there is none, in which case the command runs unwatched."
                   (buffer-name buffer)))
     buffer))
 
-(defun gis--call-gis-function (args label)
-  "Run `gis' with ARGS for the current project, reported as LABEL."
+(defun gis--call-gis-function (args label &optional no-progress)
+  "Run `gis' with ARGS for the current project, reported as LABEL.
+Appends `--progress' for the marker column unless NO-PROGRESS."
   (let* ((root (gis--get-gis-marker))
          (buffer (gis--command-buffer root))
          (default-directory root))
-    (gis--run-command args label buffer)
+    (gis--run-command (if no-progress args (append args '("--progress")))
+                      label buffer)
     (message "gis %s..." label)))
 
 (defun gis--call-gis-shell (cmd label)
@@ -851,7 +853,7 @@ the module at point."
                                             (gis--parse-modules)
                                             #'prot-common-crm-exclude-selected-p)))
     (gis--call-gis-function (append (list "cb" branch-name) modules)
-                            "branching")))
+                            "branching" t)))
 
 ;;;###autoload
 (defun gis/delete-branch()
@@ -868,7 +870,7 @@ the module at point."
   (interactive)
   (let ((branch-name (gis--read-branch "Branch to push: ")))
     (gis--call-gis-function
-     (append (list "push" branch-name "--no-interactive" "--progress")
+     (append (list "push" branch-name "--no-interactive")
              ;; transient hands its arguments back as "-f ", trailing space
              ;; and all, which gis would reject as an argv entry.
              (seq-remove #'string-empty-p
@@ -878,12 +880,12 @@ the module at point."
 ;;;###autoload
 (defun gis/fetch()
   (interactive)
-  (gis--call-gis-function '("fetch" "--progress") "fetching"))
+  (gis--call-gis-function '("fetch") "fetching"))
 
 ;;;###autoload
 (defun gis/pull()
   (interactive)
-  (gis--call-gis-function '("pull" "--progress") "pulling"))
+  (gis--call-gis-function '("pull") "pulling"))
 
 ;;;###autoload
 (defun gis/yank-branch-name ()
@@ -901,19 +903,19 @@ The status document already carries it, so this no longer has to ask git."
 (defun gis/remote-prune-origin()
   "Run `git remote prune origin' on each submodule."
   (interactive)
-  (gis--call-gis-function '("remote-prune-origin" "--progress") "pruning"))
+  (gis--call-gis-function '("remote-prune-origin") "pruning"))
 
 ;;;###autoload
 (defun gis/prune-local-merged-branch()
   "Delete, in every module, local branches already merged into the chosen base branch."
   (interactive)
   (let ((branch-name (gis--read-branch "Base branch: ")))
-    (gis--call-gis-function (list "prune" branch-name "--progress") "pruning")))
+    (gis--call-gis-function (list "prune" branch-name) "pruning")))
 
 ;;;###autoload
 (defun gis/rebase-current-origin()
   (interactive)
-  (gis--call-gis-function '("rebase-current-origin" "--progress") "rebasing"))
+  (gis--call-gis-function '("rebase-current-origin") "rebasing"))
 
 ;;;###autoload
 (defun gis/find-modified-files()
@@ -961,7 +963,7 @@ The status document already carries it, so this no longer has to ask git."
 (transient-define-suffix gis--checkout-dispatch(branch)
   :description "gis checkout branch"
   (interactive (list (gis--read-branch "Checkout branch: ")))
-  (gis--call-gis-function (list "co" branch "--progress") "checking out"))
+  (gis--call-gis-function (list "co" branch) "checking out"))
 
 (transient-define-suffix gis--spin-out-dispatch()
   :description "gis spin out"
@@ -986,7 +988,7 @@ The status document already carries it, so this no longer has to ask git."
 (transient-define-suffix gis--rebase-origin-dispatch(branch)
   :description "gis rebase origin"
   (interactive (list (gis--read-branch "Rebase on branch: ")))
-  (gis--call-gis-function (list "rebase-origin" branch "--progress") "rebasing"))
+  (gis--call-gis-function (list "rebase-origin" branch) "rebasing"))
 
 (transient-define-suffix gis--rebase-current-origin-dispatch()
   :description "gis rebase current origin"
