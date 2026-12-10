@@ -24,9 +24,13 @@ With --no-smoke the smoke test is skipped and the push follows the sync.
 With --push-pending nothing is bumped; the last bump's commit is just pushed.
 With --canary only pins inside doom-lite are rewritten, nothing is asked,
 committed or pushed, runs sync, smoke and tests/run.sh even when no pin moved, and exits non-zero if sync, smoke or tests/run.sh fail.
-The rewritten pins stay in the working tree (tests/canary.sh uses a scratch worktree)."
+The rewritten pins stay in the working tree (tests/canary.sh uses a scratch worktree).
+--canary refuses to run in the active install (it leaves no rollback record); pass -! to override."
   (when (and canary? push-pending?)
     (user-error "--canary cannot be combined with --push-pending"))
+  (when (and canary? (not (get! :suppress-prompts?)) (doom-packages--active-install-p))
+    (user-error "--canary rewrites pins in this checkout (%s), which is the active install; run it in a scratch worktree (tests/canary.sh does) or pass -! to proceed anyway"
+                (abbreviate-file-name doom-emacs-dir)))
   (cond
    (push-pending? (doom-packages-push-bump))
    (canary?

@@ -455,4 +455,24 @@
   (should-not (featurep 'general))
   (should-not (fboundp 'general-define-key)))
 
+;;; the personal keybindings config (remaining bindings)
+
+(kbt--test minh-flymake-picker-on-E-not-e
+  (let ((doom-leader-map (make-sparse-keymap))
+        (had-consult (featurep 'consult)))
+    ;; `:after consult' only fires once consult is loaded; stand in for it here.
+    (unless had-consult (provide 'consult))
+    (unwind-protect
+        (progn
+          (kbt--load-keybindings-config)
+          (should (eq (kbt--lookup evil-normal-state-map "]E") #'consult-flymake))
+          (should-not (eq (kbt--lookup evil-normal-state-map "]e") #'consult-flymake)))
+      (unless had-consult (setq features (delq 'consult features))))))
+
+(kbt--test minh-calc-on-spc-k-c
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (should (eq (kbt--lookup doom-leader-map "k c") #'calc))
+    (should-not (eq (kbt--lookup doom-leader-map "t c") #'calc))))
+
 ;;; keybinds-tests.el ends here
