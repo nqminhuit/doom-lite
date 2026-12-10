@@ -25,7 +25,7 @@ Records the pull so 'doom rollback' can undo it. Aborts if the checkout has unco
     (let ((from (doom-packages--checkout-head doom-emacs-dir)))
       (print-group!
         (unless (sh! git pull --ff-only)
-          (user-error "git pull failed; resolve it in %s, then run doom sync"
+          (user-error "git pull failed in %s; resolve it (e.g. a diverged branch), then rerun doom up"
                       (abbreviate-file-name doom-emacs-dir))))
       (let ((to (doom-packages--checkout-head doom-emacs-dir)))
         (if (equal from to)

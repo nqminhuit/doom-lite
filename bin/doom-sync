@@ -34,8 +34,9 @@
      &context context)
   "Synchronize your config with Doom Emacs.
 
-This is the equivalent of running autoremove, install, autoloads, then
-recompile. Run this whenever you:
+This checks out every package at its pin, rebuilds what changed (or everything
+with -b), removes packages no longer needed and regenerates the profile. Run
+this whenever you:
 
   1. Modify your `doom!' block,
   2. Add, remove, or modify `package!' blocks to your config,
@@ -49,6 +50,7 @@ out at its pin and built, autoloads files are up-to-date, and no byte-compiled
 files have gone stale."
   :benchmark t
   (let* (failed
+         skipped-rebuild?
          (emacs-running?
           (cl-loop for pid in (remove (emacs-pid) (list-system-processes))
                    for attrs = (process-attributes pid)
@@ -102,12 +104,17 @@ files have gone stale."
                          (not (equal hash (doom-sync--system-hash))))
                 (print! (warn "Your system has changed since last sync"))
                 (setq to-rebuild t))
-              (when (and to-rebuild (not rebuild?) (not (get! :suppress-prompts?)))
+              (when (and to-rebuild (not rebuild?))
                 (cond (nobuild?
+                       (setq skipped-rebuild? t)
                        (print! (warn "Packages must be rebuilt, but -B has prevented it. Skipping...")))
-                      ((y-or-n-p (format! "  %s" "Installed packages must be rebuilt. Do so now?"))
+                      ;; -! means auto-accept.
+                      ((or (get! :suppress-prompts?)
+                           (y-or-n-p (format! "  %s" "Installed packages must be rebuilt. Do so now?")))
                        (setq rebuild? t))
-                      ((exit! 0)))))
+                      (t
+                       (print! (warn "Skipped; rerun with -b to rebuild or -B to sync without rebuilding"))
+                       (exit! 1)))))
             (setq failed (doom-packages-ensure rebuild?))
             (call! '(gc)))
           (when (doom-profile-generate nil reload?)
@@ -119,7 +126,7 @@ files have gone stale."
               (run-hooks 'doom-after-sync-hook)))
           (if reload?
               (print! (success "Reloaded profile!"))
-            (when (or rebuild? (not (file-exists-p sync-file)))
+            (unless skipped-rebuild?
               (with-temp-file sync-file
                 (prin1 (cons emacs-version (doom-sync--system-hash))
                        (current-buffer))))

@@ -11,8 +11,8 @@
 ;;
 ;; Interacting with it is done through Doom's bin/doom script. Highlights:
 ;;
-;; - `doom install': a wizard that guides you through setting up Doom and your
-;;   private config for the first time.
+;; - `doom install': sets up Doom for the first time: it checks out and builds
+;;   every package. doom-lite ships no starter config; yours is `doom-user-dir'.
 ;; - `doom sync': your go-to command for making sure Doom is in optimal
 ;;   condition. It checks out every package at its pin, rebuilds what changed,
 ;;   removes what is no longer needed and regenerates the profile.
@@ -649,7 +649,7 @@ If RECURSIVE is nil, only return PACKAGE's immediate dependencies."
                                    (list (doom-module-context-key doom-module-context))))
                             doom-packages)))))))))
     (user-error
-     (user-error (error-message-string e)))
+     (user-error "%s" (error-message-string e)))
     (error
      (signal 'doom-package-error
              (list (doom-module-context-key doom-module-context)
@@ -884,7 +884,9 @@ SHA is nil, with ERROR set, if REF could not be resolved."
                  (make-process
                   :name "doom-ls-remote" :buffer buf :noquery t
                   :connection-type 'pipe
-                  :command (list "git" "ls-remote" remote ref)
+                  ;; A stalled connection must fail rather than hang bump forever.
+                  :command (list "git" "-c" "http.lowSpeedLimit=1" "-c" "http.lowSpeedTime=30"
+                                 "ls-remote" remote ref)
                   :sentinel (lambda (proc _event)
                               (unless (process-live-p proc)
                                 (finish key ref buf (process-exit-status proc))))))))))
@@ -1134,7 +1136,8 @@ Returns non-nil if something was pushed; signals a `user-error' (after warning) 
                   (progn (plist-put c :pushed t)
                          (setq pushed t)
                          (print! (success "Pushed %s in %s") (doom-packages--abbrev (plist-get c :sha))
-                                 (abbreviate-file-name dir)))
+                                 (abbreviate-file-name dir))
+                         (print! "Restart Emacs and test. If something broke: doom rollback."))
                 (setq failed t)
                 (print! (warn "git push failed: %s; the commit is local, run git push in %s")
                         (cdr push) (abbreviate-file-name dir)))))))
@@ -1175,6 +1178,8 @@ Returns non-nil if it wrote pins. Does not sync."
   (pcase-let ((`(,updates ,total ,failed) (doom-packages--bump-plan names)))
     (pcase-dolist (`(,repo . ,msg) failed)
       (print! (warn "Could not resolve %s, skipping: %s") repo msg))
+    (when (and canary? failed)
+      (user-error "Could not resolve %d repo(s); a fresh install would fail" (length failed)))
     (when canary?
       (pcase-let ((`(,in . ,out) (doom-packages--split-in-tree updates)))
         (dolist (up out)
@@ -1193,7 +1198,7 @@ Returns non-nil if it wrote pins. Does not sync."
                 (mapconcat #'doom-packages--short-path (plist-get up :files) ", "))
         (print-group! (print! "%s" (plist-get up :url))))
       (print! "%d of %d repos have updates" (length updates) total)
-      (when (or yes? canary? (y-or-n-p (format! "  %s" "Bump them?")))
+      (when (or yes? canary? (y-or-n-p (format! "  %s" "Commit these pins, then sync, smoke-test and push?")))
         (let ((files (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
               (originals nil))
           (dolist (file files)
@@ -1211,16 +1216,17 @@ Returns non-nil if it wrote pins. Does not sync."
                 (user-error "%s's :pin did not change to %s after rewriting; check its declaration"
                             name (plist-get up :new)))))
           (if canary?
-              (print! (success "Canary: rewrote the pins of %d repos in the working tree, nothing committed")
-                      (length updates))
+              (progn
+                (print! (success "Canary: rewrote the pins of %d repos in the working tree, nothing committed")
+                        (length updates))
+                (print! "Undo with: git checkout -- '*packages.el' && doom sync"))
             (let ((commits (doom-packages--commit-bump updates)))
               (doom-packages--rollback-save
                (list :type 'bump :time (format-time-string "%FT%T%z")
                      :repos (doom-packages--record-repos updates)
                      :commits commits))
               (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
-                      (length updates) (doom-packages--describe-commits commits)))
-            (print! "Restart Emacs and test. If something broke: doom rollback."))
+                      (length updates) (doom-packages--describe-commits commits))))
           t)))))
 
 (defconst doom-packages--canary-marker "## canary step: %s"
@@ -1236,7 +1242,7 @@ step is announced by a `doom-packages--canary-marker' line."
     (if canary
         (let ((doom (shell-quote-argument (expand-file-name "bin/doom" doom-emacs-dir)))
               (marker (lambda (step) (shell-quote-argument (format doom-packages--canary-marker step)))))
-          (format "echo %s && %s sync && echo %s && DOOM_LITE_CONFIG=%s %s && echo %s && DOOM_LAYOUT_FIXTURE_SKIP=1 %s"
+          (format "echo %s && %s -! sync && echo %s && DOOM_LITE_CONFIG=%s %s && echo %s && DOOM_LAYOUT_FIXTURE_SKIP=1 %s"
                   (funcall marker "sync") doom
                   (funcall marker "smoke")
                   (shell-quote-argument (directory-file-name doom-user-dir))
@@ -1412,10 +1418,13 @@ Does nothing if HEAD did not move, so an earlier record stays."
      (if-let* ((commits (plist-get record :commits)))
          (progn
            (dolist (c commits)
-             (print! "Reverts %s in %s (%s)" (doom-packages--abbrev (plist-get c :sha))
-                     (abbreviate-file-name (plist-get c :dir))
-                     (if (plist-get c :pushed) "pushed" "local")))
-           (when (cl-some (lambda (c) (plist-get c :pushed)) commits)
+             (let ((sha (doom-packages--abbrev (plist-get c :sha)))
+                   (dir (abbreviate-file-name (plist-get c :dir))))
+               (pcase (doom-packages--commit-action c)
+                 ('drop (print! "Drops local commit %s in %s" sha dir))
+                 ('revert-pushed (print! "Reverts %s in %s (pushed)" sha dir))
+                 (_ (print! "Reverts %s in %s (local)" sha dir)))))
+           (when (cl-some (lambda (c) (eq (doom-packages--commit-action c) 'revert-pushed)) commits)
              (print! "The revert of a pushed commit will be pushed too.")))
      (let ((files (mapcar #'car (plist-get record :files))))
        (print! "Files restored: %s" (mapconcat #'doom-packages--short-path files ", "))
@@ -1445,23 +1454,56 @@ Does nothing if HEAD did not move, so an earlier record stays."
              (result (doom-packages--user-git dir "revert" "--no-edit" (plist-get c :sha))))
         (if (zerop (car result))
             (push dir done)
-          (doom-packages--user-git dir "revert" "--abort")
-          ;; --keep, not --hard: other uncommitted work in the repo must survive.
-          (dolist (d done)
-            (doom-packages--user-git d "reset" "--keep" "HEAD~1"))
-          (user-error "git revert of %s failed in %s, nothing was changed: %s"
-                      (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir) (cdr result)))))))
+          (let ((stuck (unless (zerop (car (doom-packages--user-git dir "revert" "--abort")))
+                         (list dir))))
+            ;; --keep, not --hard: other uncommitted work in the repo must survive.
+            (dolist (d done)
+              (unless (zerop (car (doom-packages--user-git d "reset" "--keep" "HEAD~1")))
+                (push d stuck)))
+            (if (null stuck)
+                (user-error "git revert of %s failed in %s, nothing was changed: %s"
+                            (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir) (cdr result))
+              (user-error "git revert of %s failed in %s: %s; could not undo: %s — reset by hand"
+                          (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir) (cdr result)
+                          (mapconcat #'abbreviate-file-name (nreverse stuck) ", ")))))))))
+
+(defun doom-packages--pushed-p (dir sha &optional stored)
+  "Non-nil if SHA is on DIR's upstream; without an upstream, fall back to STORED."
+  (if (zerop (car (doom-packages--git dir "rev-parse" "--verify" "--quiet" "@{u}")))
+      (zerop (car (doom-packages--git dir "merge-base" "--is-ancestor" sha "@{u}")))
+    stored))
+
+(defun doom-packages--commit-action (c)
+  "How rollback undoes bump commit C: `revert-pushed', `drop' (unpushed HEAD) or `revert-local'."
+  (let ((dir (plist-get c :dir))
+        (sha (plist-get c :sha)))
+    (cond ((doom-packages--pushed-p dir sha (plist-get c :pushed)) 'revert-pushed)
+          ((equal (doom-packages--head dir) sha) 'drop)
+          (t 'revert-local))))
 
 (defun doom-packages--rollback-apply (record)
   (pcase (plist-get record :type)
     ((and 'bump (guard (plist-get record :commits)))
-     (doom-packages--revert-commits (plist-get record :commits))
-     (dolist (c (plist-get record :commits))
-       (when (and (plist-get c :pushed) (doom-packages--own-checkout-p (plist-get c :dir)))
-         (let ((push (doom-packages--user-git (plist-get c :dir) "push")))
-           (unless (zerop (car push))
-             (print! (warn "git push failed: %s; the revert is local, run git push in %s")
-                     (cdr push) (abbreviate-file-name (plist-get c :dir))))))))
+     (let* ((actions (mapcar (lambda (c) (cons c (doom-packages--commit-action c)))
+                             (plist-get record :commits)))
+            (drops (cl-loop for (c . a) in actions if (eq a 'drop) collect c))
+            (reverts (cl-loop for (c . a) in actions unless (eq a 'drop) collect c)))
+       (doom-packages--revert-commits reverts)
+       (pcase-dolist (`(,c . ,action) actions)
+         (let ((dir (plist-get c :dir)))
+           (when (eq action 'revert-local)
+             (print! (warn "The bump and its revert are both local and unpushed in %s")
+                     (abbreviate-file-name dir)))
+           (when (and (eq action 'revert-pushed) (doom-packages--own-checkout-p dir))
+             (let ((push (doom-packages--user-git dir "push")))
+               (unless (zerop (car push))
+                 (print! (warn "git push failed: %s; the revert is local, run git push in %s")
+                         (cdr push) (abbreviate-file-name dir)))))))
+       (dolist (c drops)
+         (let* ((dir (plist-get c :dir))
+                (result (doom-packages--user-git dir "reset" "--keep" (concat (plist-get c :sha) "^"))))
+           (unless (zerop (car result))
+             (user-error "git reset failed in %s: %s" (abbreviate-file-name dir) (cdr result)))))))
     ('bump
      (pcase-dolist (`(,file . ,plist) (plist-get record :files))
        (let ((coding-system-for-write 'no-conversion))

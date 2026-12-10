@@ -6,7 +6,7 @@ A personal hard fork of Doom Emacs for Emacs 31. Only the modules I use are vend
 
 - Emacs 31.
 - Git and internet access to download packages.
-- External tools required by your enabled modules. Run `doom doctor` after installation to check for missing dependencies; `ripgrep` and `fd` are recommended for searching.
+- External tools required by your enabled modules. Run `doom doctor` after installation to check for missing dependencies; `ripgrep` is required and `fd` is needed by `SPC SPC`.
 
 The core and the personal configuration both live in this repository: the configuration (`$DOOMDIR`) is `config/`, and its own modules are under `config/modules/minh/`. Only the vendored modules under `modules/` are available to it. `config/custom.el`, where Emacs stores customizations, is local to your machine and untracked.
 
@@ -96,7 +96,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 | `doom bump [PACKAGE...]` | Moves package pins to their upstream head, commits, syncs, runs the smoke test, then pushes. |
 | `doom rollback` | Undoes whichever of the two ran last, then syncs. |
 
-`doom bump` and `doom rollback` show what they will change and ask first; `-!` skips the question (needed when there is no terminal to answer it, e.g. from a script). Restart Emacs after anything that synced. The configuration is part of this repository, so `doom up` updates it too.
+`doom bump` and `doom rollback` show what they will change and ask first; `-!` skips the question (needed when there is no terminal to answer it, e.g. from a script). Declining the sync rebuild prompt (after an Emacs or system change) exits non-zero; `-!` rebuilds without asking. Restart Emacs after anything that synced. The configuration is part of this repository, so `doom up` updates it too.
 
 ### doom up
 
@@ -117,7 +117,9 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 
 `tests/canary.sh` is a dry run of a bump (scheduled daily on GitHub, see below; nothing is scheduled on your machine): in a scratch worktree (`$DOOM_CANARY_DIR`, default `~/worktrees/doom-lite/doom-lite-canary`, reset to `origin/master` each run) it runs `doom bump --canary` (in-tree pins only, nothing asked), then `doom sync`, `tests/smoke.sh` and `tests/run.sh`, and exits non-zero if any step fails (2 if it refused to run). The steps run even when no pin moved, so a day with nothing to bump still catches config and environment breakage; `last-status` then says `no-updates` on success. `$DOOM_CANARY_GRAMMARS` (default `~/.config/doom-lite/.local/etc/tree-sitter`) is where it copies the tree-sitter grammars from.
 
-It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) and a one-line `last-status` (`ok`, `no-updates` or `fail <step> <log>`) next to it; it never commits or pushes, and leaves `~/.config/doom-lite` and this checkout alone. The canary skips the exact-layout fixture test (`DOOM_LAYOUT_FIXTURE_SKIP=1`) since a bump can change package file lists; after a real bump regenerate it with `emacs --batch -Q -l tests/unit/packages-layout-tests.el -f pl-test-write-fixture`.
+A pinned repo that cannot be resolved (e.g. a forge outage) fails the run at `bump`, since a fresh install would fail too.
+
+It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) and a one-line `last-status` (`ok <date> <n> updated`, `no-updates <date>` or `fail <date> <step> <log>`) next to it; it never commits or pushes, and leaves `~/.config/doom-lite` and this checkout alone. The canary skips the exact-layout fixture test (`DOOM_LAYOUT_FIXTURE_SKIP=1`) since a bump can change package file lists; after a real bump regenerate it with `emacs --batch -Q -l tests/unit/packages-layout-tests.el -f pl-test-write-fixture`.
 
 #### Daily canary on GitHub
 
@@ -128,7 +130,7 @@ Results: a failed run emails the user who last edited the cron line (GitHub's fa
 ### doom rollback
 
 - Only the last `doom bump` or `doom up` is remembered (`rollback.eld` under the Doom state dir); with nothing recorded it prints `Nothing to roll back`.
-- After a bump it `git revert`s the bump commit(s) and pushes the revert if the bump was pushed. If a revert conflicts with a later commit, it undoes everything and stops.
+- After a bump, pushed-ness is checked against the upstream at rollback time. An unpushed bump commit that is still `HEAD` is dropped (`git reset --keep`); otherwise it is `git revert`ed, and the revert of a pushed bump is pushed. If a revert conflicts with a later commit, it undoes everything and stops.
 - After `doom up` it resets the checkout to where it was before the pull. The next `doom up` pulls those commits again until they are reverted on `master`.
 - Refuses if the commits left the history, the checkout moved on, or the files have uncommitted changes.
 
