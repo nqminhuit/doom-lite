@@ -20,7 +20,7 @@ if emacsclient -s "$SOCK" --eval t >/dev/null 2>&1; then echo "daemon $SOCK alre
 
 ec() { timeout 120 emacsclient -s "$SOCK" --eval "$1"; }
 TMP=$(mktemp -d)
-trap 'emacsclient -s "$SOCK" --eval "(kill-emacs)" >/dev/null 2>&1; rm -rf "$TMP"' EXIT
+trap 'timeout 10 emacsclient -s "$SOCK" --eval "(kill-emacs)" >/dev/null 2>&1; rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/proj" && git -C "$TMP/proj" init -q
 printf 'hello\n' > "$TMP/proj/notes.txt"
 printf 'class Foo {}\n' > "$TMP/proj/Foo.java"
@@ -39,10 +39,12 @@ LINES_EL='(with-current-buffer "*Messages*" (let (r) (dolist (l (split-string (b
 WARN_EL='(if (get-buffer "*Warnings*") (with-current-buffer "*Warnings*" (buffer-substring-no-properties (point-min) (point-max))) "none")'
 
 start=$(date +%s.%N)
-emacs --init-directory "$EMACSDIR" --daemon="$SOCK" 2>"$TMP/daemon.err"
+# A daemon that waits on an init-time prompt never exits; timeout turns that hang into a failure (exit 124).
+timeout 300 emacs --init-directory "$EMACSDIR" --daemon="$SOCK" 2>"$TMP/daemon.err"
 rc=$?
-echo "## daemon exit=$rc wall=$(echo "$(date +%s.%N) - $start" | bc)s"
+echo "## daemon exit=$rc wall=$(awk -v s="$start" -v e="$(date +%s.%N)" 'BEGIN{printf "%.2f", e - s}')s"
 echo "## daemon stderr (errors/warnings only)"; grep -iE "error|warn" "$TMP/daemon.err" || echo "(none)"
+[[ $rc -eq 124 ]] && { echo "FAIL daemon start (timed out after 300s)"; exit 1; }
 [[ $rc -eq 0 ]] || { echo "FAIL daemon start"; exit 1; }
 
 # A prompt in a daemon blocks every client; turn prompts into errors so checks fail instead of hang.
