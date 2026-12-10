@@ -10,8 +10,6 @@
  (:map global-map
        :n "g'mt" #'mtime/convert-selected-millis-to-date
        :n "g'mc" #'m/quick-calc-region
-       :n "mhh" #'highlight-regexp
-       :n "mhu" #'(lambda() (interactive) (unhighlight-regexp t))
        "C-'" #'(lambda() (interactive) (m--open-lines 1))
        "C-M-'" #'(lambda() (interactive) (m--open-lines -1))
        [C-m] #'end-of-line ; experiment 11:18:03 2024-09-08
@@ -26,7 +24,7 @@
  ;; -----------------------------------------------------------------
  ;; various :after maps (from config.el root)
  ;; -----------------------------------------------------------------
- (:after eshell :map evil-insert-state-map "C-r" #'consult-history) ;; experiment 09:57:23 2025-06-10
+ (:after eshell :map eshell-mode-map :i "C-r" #'consult-history) ;; experiment 09:57:23 2025-06-10
  (:after consult :n "]e" #'consult-flymake)
  (:after evil
          :n "M-K" #'(lambda() (interactive) (m--drag-line -1))
@@ -60,15 +58,15 @@
          :n "C-t" nil ;; dont need switching to text mode
          :n "q" #'kill-current-buffer
          :n "I" #'m/magit-copy-current-branch)
+ (:after dired :map dired-mode-map :n "C-t" nil) ;; dont need images command in dired
  (:after dired
          :map dired-mode-map
-         :leader
+         :localleader
          :desc "Copy filename absolute path"
-         :n "y" (cmd!
-                 (let ((filename (dired-get-filename)))
-                   (kill-new filename)
-                   (message "Copied: %s" filename)))
-         :n "C-t" nil) ;; dont need images command in dired
+         "y" (cmd!
+              (let ((filename (dired-get-filename)))
+                (kill-new filename)
+                (message "Copied: %s" filename))))
  (:after sh-script :map sh-base-mode-map
          "<tab>" #'(lambda() (interactive) (outline-minor-mode 1) (outline-cycle))
          :n "g'mh" #'consult-outline
@@ -82,15 +80,15 @@
  ;; leader (from config.el root + modules/minh/podel + modules/minh/gis)
  ;; -----------------------------------------------------------------
  (:leader
-  :desc "Project Find my temp files" "." #'m/find-file-in-project-root
-  (:prefix "m"
+  :desc "Find file from project root" "." #'m/find-file-in-project-root
+  (:prefix ("k" . "personal")
            :desc "Find my temp files" "x" #'m/find-in-my-tmp
            (:prefix "h"
                     :desc "Highlight symbol at point" "h" #'highlight-symbol-at-point
                     :desc "Unhighlight all" "u" #'(lambda() (interactive) (unhighlight-regexp t)))
            :desc "podman containers" "p" #'podel/list-containers
            :desc "gis status" "G" #'gis/status
-           :desc "gis status" "g" #'gis/find-modified-files)
+           :desc "gis modified files" "g" #'gis/find-modified-files)
   (:prefix "s"
            :desc "Lookup dict.org" "t" #'dictionary-search
            :desc "Search in Brave" "w" #'m/search-in-brave)
@@ -100,7 +98,7 @@
            ;; ecoin is on everywhere via `global-ecoin-mode' -- see the root
            ;; config.el for why that is safe again.  This toggles one buffer.
            :desc "Ecoin (this buffer)" "p" #'ecoin-mode
-           :desc "Switch terminal buffer" "c" #'calc)
+           :desc "Calculator" "c" #'calc)
   (:prefix "o"
            :desc "Open project dired" "o" #'project-dired)
   :desc "Find file in project" "<SPC>" #'m/find-file
@@ -163,15 +161,10 @@
 ;; "is it on the load-path" without loading it, so lazy loading is kept.
 (when (locate-library "s3-manager")
   (map!
-   (:leader (:prefix "m" (:prefix ("s" . "s3")
+   (:leader (:prefix "k" (:prefix ("s" . "s3")
                                   :desc "Browse buckets" "3" #'s3-manager)))
 
-   ;; `s3-manager-mode-map' binds `m' itself and registers as overriding, but a
-   ;; *prefix* keymap in `global-map's Evil aux map still wins over a complete
-   ;; binding in an overriding map -- measured: `m' resolved to the `m h'/`m c'
-   ;; prefix and `s3-manager-mark' was unreachable.  Re-binding it here as an
-   ;; Evil aux binding on the mode map outranks that.  Only `m' needs this; the
-   ;; other eighteen keys in that map were checked and are fine.
+   ;; Keep `m' marking in s3-manager even if an Evil aux binding shadows the mode map.
    (:map s3-manager-mode-map
          :n "m" #'s3-manager-mark))
 
