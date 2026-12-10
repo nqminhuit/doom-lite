@@ -515,4 +515,42 @@
                                 (insert-file-contents (expand-file-name "config.el" (tcd-config-dir)))
                                 (buffer-string)))))
 
+;;; eglot's organize-imports key
+
+(require 'eglot)
+
+;; Stands in for eglot's managed mode, which uses `eglot-mode-map' as its keymap.
+(define-minor-mode kbt-eglot-stand-in-mode "Test stand-in for eglot's managed mode." :keymap eglot-mode-map)
+
+(defconst kbt--organize-key (concat doom-leader-key " c o"))
+
+(kbt--test eglot-organize-imports-not-in-global-leader
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (should-not (eq (kbt--lookup doom-leader-map "c o") #'eglot-code-action-organize-imports))))
+
+(kbt--test eglot-organize-imports-in-eglot-state-maps
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (dolist (s '(normal visual motion))
+      (should (eq (kbt--state-lookup s eglot-mode-map kbt--organize-key)
+                  #'eglot-code-action-organize-imports)))
+    (should (kbt--label-p (kbt--state-lookup 'normal eglot-mode-map (concat doom-leader-key " c"))
+                          "o" "Organize imports"))))
+
+(kbt--test eglot-organize-imports-only-where-eglot-is-active
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (kbt--with-evil-buffer
+     (evil-normal-state)
+     (should-not (kbt--bound-p kbt--organize-key #'eglot-code-action-organize-imports))
+     (kbt-eglot-stand-in-mode 1)
+     (evil-normalize-keymaps)
+     (evil-normal-state)
+     (should (kbt--bound-p kbt--organize-key #'eglot-code-action-organize-imports))
+     (kbt-eglot-stand-in-mode -1)
+     (evil-normalize-keymaps)
+     (evil-normal-state)
+     (should-not (kbt--bound-p kbt--organize-key #'eglot-code-action-organize-imports)))))
+
 ;;; keybinds-tests.el ends here

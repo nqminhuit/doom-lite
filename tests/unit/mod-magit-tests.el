@@ -349,14 +349,14 @@
   (mmt--with-file-buffer buf
     (let ((mmt--repo-buffers (list buf))
           (vc-follow-symlinks nil)
-          follow gutter)
+          follow diffed)
       (mmt--with-magit
-        (with-current-buffer buf (setq-local vc-mode " Git"))
+        (with-current-buffer buf (setq-local vc-mode " Git" diff-hl-mode t))
         (cl-letf (((symbol-function 'vc-refresh-state) (lambda () (setq follow vc-follow-symlinks)))
-                  ((symbol-function '+vc-gutter-update-h) (lambda () (setq gutter t))))
+                  ((symbol-function 'diff-hl-update) (lambda () (setq diffed t))))
           (+magit--revert-buffer buf))
         (should (eq follow t))
-        (should gutter)
+        (should diffed)
         (should-not vc-follow-symlinks)))))
 
 (ert-deftest mod-magit/revert-buffer-tolerates-a-missing-gutter ()
@@ -723,5 +723,114 @@ BODY runs with `quit-all-called' set when `+magit/quit-all' ran; OTHER-DIR nil s
       (+magit--kill-buffer b))
     (should (eq killed 'fake-proc))
     (should-not (buffer-live-p b))))
+
+;;; The gutter update of a vc refresh
+
+(defvar mmt--diffed nil "Buffers whose stubbed `diff-hl-update' ran, newest first.")
+(defvar mmt--debounced nil "Buffers whose stubbed `+vc-gutter-update-h' ran, newest first.")
+(defvar mmt--idle-fn nil "The callback the last stubbed `run-with-idle-timer' was given.")
+
+(defun mmt--gutter-buffer (dir name)
+  "A file buffer in DIR under vc with diff-hl on."
+  (let ((buf (mmt--file-buffer dir name)))
+    (with-current-buffer buf (setq-local diff-hl-mode t))
+    buf))
+
+(defmacro mmt--with-gutter (&rest body)
+  "Run BODY with the gutter updaters and the idle timer stubbed; vc refreshes land in `mmt--refreshed'."
+  (declare (indent 0))
+  `(let ((mmt--diffed nil) (mmt--debounced nil) (mmt--idle-fn nil))
+     (unwind-protect
+         (cl-letf (((symbol-function 'vc-refresh-state) (lambda () (push (current-buffer) mmt--refreshed)))
+                   ((symbol-function 'diff-hl-update) (lambda () (push (current-buffer) mmt--diffed)))
+                   ((symbol-function '+vc-gutter-update-h)
+                    (lambda (&rest _) (push (current-buffer) mmt--debounced)))
+                   ((symbol-function 'run-with-idle-timer)
+                    (lambda (_secs _repeat fn &rest _) (setq mmt--idle-fn fn) 'mmt-idle-timer)))
+           ,@body)
+       (setq +magit--refresh-timer nil +magit--refresh-buffers nil +magit--refresh-force nil))))
+
+(ert-deftest mod-magit/refresh-vc-forced-updates-the-gutter ()
+  (mmt--sandbox
+    (let ((a (mmt--gutter-buffer (mmt--make-dir "mmt-gutter") "a.txt")))
+      (mmt--with-gutter
+        (+magit--refresh-vc a)
+        (should (equal mmt--refreshed (list a)))
+        (should (equal mmt--diffed (list a)))
+        (should-not mmt--debounced)))))
+
+(ert-deftest mod-magit/refresh-vc-forced-skips-the-gutter-without-diff-hl ()
+  (mmt--sandbox
+    (let ((a (mmt--file-buffer (mmt--make-dir "mmt-gutter") "a.txt")))
+      (mmt--with-gutter
+        (+magit--refresh-vc a)
+        (should (equal mmt--refreshed (list a)))
+        (should-not mmt--diffed)
+        (should-not mmt--debounced)))))
+
+(ert-deftest mod-magit/refresh-vc-debounced-uses-the-debounced-updater ()
+  (mmt--sandbox
+    (let ((a (mmt--gutter-buffer (mmt--make-dir "mmt-gutter") "a.txt")))
+      (mmt--with-gutter
+        (+magit--refresh-vc a t)
+        (should (equal mmt--debounced (list a)))
+        (should-not mmt--diffed)))))
+
+(ert-deftest mod-magit/refresh-vc-later-forced-pass-wins-over-debounced ()
+  (mmt--sandbox
+    (let* ((dir (mmt--make-dir "mmt-gutter"))
+           (a (mmt--gutter-buffer dir "a.txt"))
+           (b (mmt--gutter-buffer dir "b.txt")))
+      (mmt--with-gutter
+        (+magit--refresh-vc-later (list a) t)
+        (+magit--refresh-vc-later (list b) nil)
+        (should-not mmt--refreshed)
+        (funcall mmt--idle-fn)
+        (should (memq a mmt--diffed))
+        (should (memq b mmt--diffed))
+        (should-not mmt--debounced)
+        (should-not +magit--refresh-force)
+        (should-not +magit--refresh-buffers)))))
+
+(ert-deftest mod-magit/refresh-vc-later-debounces-when-no-pass-is-forced ()
+  (mmt--sandbox
+    (let* ((dir (mmt--make-dir "mmt-gutter"))
+           (a (mmt--gutter-buffer dir "a.txt"))
+           (b (mmt--gutter-buffer dir "b.txt")))
+      (mmt--with-gutter
+        (+magit--refresh-vc-later (list a) t)
+        (+magit--refresh-vc-later (list b) t)
+        (funcall mmt--idle-fn)
+        (should (memq a mmt--debounced))
+        (should (memq b mmt--debounced))
+        (should-not mmt--diffed)
+        (should-not +magit--refresh-force)
+        (should-not +magit--refresh-buffers)))))
+
+(ert-deftest mod-magit/mark-stale-from-magit-buffer-forces-the-vc-refresh ()
+  (mmt--sandbox
+    (let* ((repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt"))
+           (magit (mmt--magit-buffer repo))
+           captured)
+      (mmt--with-visible (list a)
+        (cl-letf (((symbol-function '+magit--refresh-vc-later)
+                   (lambda (buffers &optional debounce) (setq captured (list buffers debounce)))))
+          (with-current-buffer magit (+magit-mark-stale-buffers-h))))
+      (should (equal captured (list (list a) nil))))))
+
+(ert-deftest mod-magit/mark-stale-from-frame-switch-debounces-the-vc-refresh ()
+  (mmt--sandbox
+    (let* ((repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt"))
+           (plain (mmt--buffer 'fundamental-mode))
+           captured)
+      (push plain mmt--made)
+      (with-current-buffer plain (setq default-directory (mmt--make-dir "mmt-plain")))
+      (mmt--with-visible (list a)
+        (cl-letf (((symbol-function '+magit--refresh-vc-later)
+                   (lambda (buffers &optional debounce) (setq captured (list buffers debounce)))))
+          (with-current-buffer plain (+magit-mark-stale-buffers-h))))
+      (should (equal captured (list (list a) t))))))
 
 ;;; mod-magit-tests.el ends here
