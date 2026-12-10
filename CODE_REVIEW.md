@@ -207,6 +207,7 @@ No high-severity issues. Timings were measured in `emacs --batch -Q`, so treat t
 
 ### P10. Plausible, unmeasured
 - `lisp/doom.el:467-470`: there is no idle-time GC after startup, so with large heaps (jdtls plus magit) GC pauses can land while typing. Measure with `garbage-collection-messages` first.
+  - Won't do (2026-12-10): measured in a live session with jdtls, 3 Java buffers and magit: about 1 GC every 1.5 min, averaging 28–30 ms per pause (32 MB threshold while LSP runs). That is below the ~50 ms bar where idle GC would pay off. Revisit if typing stutters appear.
 - `modules/tools/magit/config.el:165` disables `long-line-threshold` in magit status, while `config/config.el:131-140` turns on `visual-line-mode` in magit buffers. Expanding a minified diff line may stall redisplay.
 
 ---
