@@ -4,9 +4,8 @@
 ;; "unreal", so `next-buffer'/`previous-buffer' (via the frame buffer
 ;; predicate) would skip it.
 (add-hook! 'gis-status-mode-hook
-  #'(lambda ()
-      (setq-local hl-line-face 'highlight)
-      (setq-local doom-real-buffer-p t)))
+  #'(lambda () (setq-local hl-line-face 'highlight))
+  #'m-mark-real-buffer-h)
 
 ;; A full-height panel at the left edge (`gis--beside-panel-a'); its own vslot
 ;; keeps other left popups out of its column.  `:quit nil' so ESC never closes it;

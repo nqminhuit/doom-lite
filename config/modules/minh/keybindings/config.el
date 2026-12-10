@@ -10,8 +10,8 @@
  (:map global-map
        :n "g'mt" #'mtime/convert-selected-millis-to-date
        :n "g'mc" #'m/quick-calc-region
-       "C-'" #'(lambda() (interactive) (m--open-lines 1))
-       "C-M-'" #'(lambda() (interactive) (m--open-lines -1))
+       "C-'" #'(lambda() (interactive) (m-open-lines 1))
+       "C-M-'" #'(lambda() (interactive) (m-open-lines -1))
        [C-m] #'end-of-line ; experiment 11:18:03 2024-09-08
        "C-M-v" #'(lambda() (interactive) (scroll-other-window 3))
        "M-<RET>" #'m/show-current-path
@@ -28,31 +28,23 @@
  ;; `]e'/`[e' stay next/previous-error (evil module); the picker lives on `]E'.
  (:after consult :n "]E" #'consult-flymake)
  (:after evil
-         :n "M-K" #'(lambda() (interactive) (m--drag-line -1))
-         :n "M-J" #'(lambda() (interactive) (m--drag-line 1))
+         :n "M-K" #'(lambda() (interactive) (m-drag-line -1))
+         :n "M-J" #'(lambda() (interactive) (m-drag-line 1))
          (:map evil-insert-state-map
                "C-n" #'evil-next-visual-line
                "C-p" #'evil-previous-visual-line
-               "C-d" #'evil-delete-char))
+               "C-d" #'evil-delete-char)
+         ;; `evil-change-without-register' is defined in minh/utils/config.el, also
+         ;; behind `with-eval-after-load 'evil'.  `define-key' only stores the symbol,
+         ;; so whichever of the two after-load forms runs first is irrelevant.
+         (:map evil-normal-state-map "c" #'evil-change-without-register)
+         (:map evil-visual-state-map "c" #'evil-change-without-register))
  (:after corfu
          ;; revoke this feature from doom-emacs because i don't need:
          ;; https://github.com/doomemacs/doomemacs/pull/7748
          (:map corfu-mode-map
                :i "C-n" nil
                :i "C-p" nil))
- (:after ghostel
-         ;; reserve these mapping for me to switch workspace
-         (:map ghostel-semi-char-mode-map
-               "M-1" nil
-               "M-2" nil
-               "M-3" nil
-               "M-4" nil
-               "M-5" nil
-               "M-6" nil
-               "M-7" nil
-               "M-8" nil
-               "M-9" nil
-               "M-0" nil))
  ;; magit-mode-map (from config.el root :after magit + modules/minh/gis/config.el)
  (:after magit :map magit-mode-map
          "<RET>" #'magit-diff-visit-worktree-file
@@ -114,46 +106,58 @@
          :n "=" #'eglot-format
          (:leader (:prefix "c" :desc "Organize imports" "o" #'eglot-code-action-organize-imports)))
 
- ;; -----------------------------------------------------------------
- ;; gis (from modules/minh/gis/config.el)
- ;; -----------------------------------------------------------------
- ;; On a row: stateless bindings, because vtable puts this map on every row
- ;; as a text property, which outranks the evil state maps.  `g' and `S' are
- ;; rebound because `vtable-map' would otherwise swallow them.  `q' is a no-op:
- ;; the panel stays open for its auto-fetch (`SPC w d' hides it, `SPC b k' kills it).
- (:map gis-status-vtable-map
-       :desc "magit status" "<RET>" #'gis/magit-status-at-point
-       "?" #'gis-dispatch
-       "t" #'gis/eshell
-       "b" #'gis-dispatch-branch
-       "f" #'gis-dispatch-f
-       "g" #'gis-dispatch-f
-       "p" #'gis-dispatch-push
-       "F" #'gis-dispatch-pull
-       "r" #'gis-dispatch-rebase
-       "I" #'gis/yank-branch-name
-       "q" #'ignore
-       :desc "sort column" "S" #'vtable-sort-by-current-column)
- ;; Off a row -- the column header carries vtable's own map, and point-max
- ;; carries no property at all.
- (:map gis-status-mode-map
-       :n "?" #'gis-dispatch
-       :n "<RET>" #'gis/magit-status-at-point
-       :n "t" #'gis/eshell
-       :n "b" #'gis-dispatch-branch
-       :n "f" #'gis-dispatch-f
-       :n "g" #'gis-dispatch-f
-       :n "p" #'gis-dispatch-push
-       :n "F" #'gis-dispatch-pull
-       :n "r" #'gis-dispatch-rebase
-       :n "I" #'gis/yank-branch-name
-       :n "q" #'ignore)
  ;; `:leader' is an alias for `(:map doom-leader-map ...)' -- it always
  ;; targets that single global map, so it cannot be scoped with an outer
  ;; `:map' the way `:localleader' can.  To disable `SPC g g' inside gis
  ;; buffers alone, wrap the global command instead of trying to shadow it
  ;; per-mode.
  (:leader :desc "Magit status" "g g" #'gis/magit-status-or-status))
+
+;; Reserve M-1..M-0 in ghostel for switching workspace.
+(defmacro m--ghostel-unbind-workspace-keys! ()
+  "Expand to a `map!' form unbinding M-1..M-9 and M-0 in ghostel's semi-char map."
+  `(map! (:after ghostel
+          (:map ghostel-semi-char-mode-map
+                ,@(cl-loop for n from 1 to 10 append (list (format "M-%d" (% n 10)) nil))))))
+(m--ghostel-unbind-workspace-keys!)
+
+;; -----------------------------------------------------------------
+;; gis (from modules/minh/gis/config.el)
+;; -----------------------------------------------------------------
+(eval-and-compile
+  (defconst m--gis-keys
+    '(("<RET>" gis/magit-status-at-point "magit status")
+      ("?" gis-dispatch)
+      ("t" gis/eshell)
+      ("b" gis-dispatch-branch)
+      ("f" gis-dispatch-f)
+      ("g" gis-dispatch-f)
+      ("p" gis-dispatch-push)
+      ("F" gis-dispatch-pull)
+      ("r" gis-dispatch-rebase)
+      ("I" gis/yank-branch-name)
+      ("q" ignore))
+    "The gis status keys as (KEY COMMAND [DESC]); DESC is only used for the vtable map."))
+
+(defmacro m--gis-map! (map state with-desc &rest extras)
+  "Expand to a `map!' form binding `m--gis-keys' in MAP, then EXTRAS.
+STATE, when non-nil, is the evil state keyword, repeated per key as `map!' resets it; WITH-DESC adds the `:desc' labels."
+  `(map! (:map ,map
+          ,@(cl-loop for (key cmd desc) in m--gis-keys
+                     append `(,@(and with-desc desc (list :desc desc))
+                              ,@(and state (list state))
+                              ,key #',cmd))
+          ,@extras)))
+
+;; On a row: stateless bindings, because vtable puts this map on every row
+;; as a text property, which outranks the evil state maps.  `g' and `S' are
+;; rebound because `vtable-map' would otherwise swallow them.  `q' is a no-op:
+;; the panel stays open for its auto-fetch (`SPC w d' hides it, `SPC b k' kills it).
+(m--gis-map! gis-status-vtable-map nil t
+             :desc "sort column" "S" #'vtable-sort-by-current-column)
+;; Off a row -- the column header carries vtable's own map, and point-max
+;; carries no property at all.
+(m--gis-map! gis-status-mode-map :n nil)
 
 ;; s3-manager is optional (commented out in packages.el).  Without this
 ;; guard the dired hook below rebinds `C' to a void command in every dired
@@ -190,8 +194,7 @@
 ;; respects mode inheritance; `ecim-log-mode' derives from
 ;; `special-mode' directly, so it needs its own hook.
 (when (locate-library "ecim")
-  (add-hook! 'ecim-list-mode-hook #'(lambda () (setq-local doom-real-buffer-p t)))
-  (add-hook! 'ecim-log-mode-hook #'(lambda () (setq-local doom-real-buffer-p t))))
+  (add-hook! '(ecim-list-mode-hook ecim-log-mode-hook) #'m-mark-real-buffer-h))
 
 ;; Same root cause, for podel: its buffers ("*podel*") also start with
 ;; `*'.  `podel-list-mode-hook' alone covers every podel listing
@@ -199,4 +202,4 @@
 ;; `provided-mode-derived-p' respects mode inheritance; unlike ecim,
 ;; podel has no separate log major mode -- logs go through plain
 ;; `async-shell-command', which Doom already treats as real.
-(add-hook! 'podel-list-mode-hook #'(lambda () (setq-local doom-real-buffer-p t)))
+(add-hook! 'podel-list-mode-hook #'m-mark-real-buffer-h)
