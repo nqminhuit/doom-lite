@@ -133,8 +133,10 @@ switch buffers in one; such a window is left alone and we split instead."
       (when (bound-and-true-p vc-mode)
         (dlet ((vc-follow-symlinks t))
           (vc-refresh-state))
-        (when (fboundp '+vc-gutter-update-h)
-          (+vc-gutter-update-h))
+        ;; Not `+vc-gutter-update-h': its debounce skips index-only changes
+        ;;   (staging), which the gutter shows (`diff-hl-show-staged-changes' nil).
+        (when (and (bound-and-true-p diff-hl-mode) (fboundp 'diff-hl-update))
+          (diff-hl-update))
         (force-mode-line-update)))))
 
 (defun +magit--refresh-vc-later (buffers)

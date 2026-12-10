@@ -125,8 +125,8 @@ Respects `diff-hl-disable-on-remote'."
                                          (intern (expand-file-name file)
                                                  vc-file-prop-obarray)))))))))
         (ignore (diff-hl-update)))))
-  ;; UX: Update diff-hl when magit alters git state.
-  (add-hook 'magit-post-refresh-hook #'diff-hl-magit-post-refresh)
+  ;; Magit refreshes update the gutter via `+magit--refresh-vc' (tools/magit);
+  ;;   `diff-hl-magit-post-refresh' would run a second, synchronous pass.
 
   ;; FIX: The revert popup consumes 50% of the frame, whether or not you're
   ;;   reverting 2 lines or 20. This resizes the popup to match its contents.
