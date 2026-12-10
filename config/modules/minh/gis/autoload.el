@@ -838,7 +838,7 @@ it is never useful, and `RET'/`gis/magit-status-at-point' already covers
 the module at point."
   (interactive)
   (if (derived-mode-p 'gis-status-mode)
-      (call-interactively #'gis--refresh-dispatch)
+      (gis/status)
     (call-interactively #'magit-status)))
 
 ;;;###autoload
@@ -911,6 +911,18 @@ The status document already carries it, so this no longer has to ask git."
     (gis--call-gis-function (list "prune" branch-name) "pruning")))
 
 ;;;###autoload
+(defun gis/checkout (branch)
+  "Check out BRANCH in every module."
+  (interactive (list (gis--read-branch "Checkout branch: ")))
+  (gis--call-gis-function (list "co" branch) "checking out"))
+
+;;;###autoload
+(defun gis/rebase-origin (branch)
+  "Rebase every module on the tip of origin's BRANCH."
+  (interactive (list (gis--read-branch "Rebase on branch: ")))
+  (gis--call-gis-function (list "rebase-origin" branch) "rebasing"))
+
+;;;###autoload
 (defun gis/rebase-current-origin()
   (interactive)
   (gis--call-gis-function '("rebase-current-origin") "rebasing"))
@@ -948,76 +960,35 @@ The status document already carries it, so this no longer has to ask git."
     (gis--call-outside-panel (lambda () (find-file selected))))
   (setq this-command 'find-file))
 
-(transient-define-suffix gis--fetch-dispatch()
-  :description "gis fetch"
-  (interactive)
-  (gis/fetch))
-
-(transient-define-suffix gis--refresh-dispatch()
-  :description "gis refresh"
-  (interactive)
-  (gis/status))
-
-(transient-define-suffix gis--checkout-dispatch(branch)
-  :description "gis checkout branch"
-  (interactive (list (gis--read-branch "Checkout branch: ")))
-  (gis--call-gis-function (list "co" branch) "checking out"))
-
-(transient-define-suffix gis--spin-out-dispatch()
-  :description "gis spin out"
-  (interactive)
-  (gis/create-branch))
-
-(transient-define-suffix gis--delete-dispatch()
-  :description "gis delete branch"
-  (interactive)
-  (gis/delete-branch))
-
-(transient-define-suffix gis--pull-dispatch()
-  :description "gis pull"
-  (interactive)
-  (gis/pull))
-
 (transient-define-suffix gis--push-dispatch(args)
   :description "gis push"
   (interactive (list (gis-push-arguments)))
   (gis/push args))
 
-(transient-define-suffix gis--rebase-origin-dispatch(branch)
-  :description "gis rebase origin"
-  (interactive (list (gis--read-branch "Rebase on branch: ")))
-  (gis--call-gis-function (list "rebase-origin" branch) "rebasing"))
-
-(transient-define-suffix gis--rebase-current-origin-dispatch()
-  :description "gis rebase current origin"
-  (interactive)
-  (gis/rebase-current-origin))
-
-
 (transient-define-prefix gis-dispatch-f()
   "Gis transient prefix for refresh or fetch."
   ["Refresh & Status"
-   ("f" "refresh" gis--refresh-dispatch)
-   ("r" "refresh" gis--refresh-dispatch)
-   ("u" "fetch" gis--fetch-dispatch)])
+   ("f" "refresh" gis/status)
+   ("r" "refresh" gis/status)
+   ("u" "fetch" gis/fetch)])
 
 (transient-define-prefix gis-dispatch-branch()
   "Gis transient prefix for branch commands."
   ["Branching"
-   ("b" "checkout" gis--checkout-dispatch)
-   ("s" "spin-out" gis--spin-out-dispatch)
-   ("x" "delete" gis--delete-dispatch)])
+   ("b" "checkout" gis/checkout)
+   ("s" "spin-out" gis/create-branch)
+   ("x" "delete" gis/delete-branch)])
 
 (transient-define-prefix gis-dispatch-pull()
   "Gis transient prefix for pull."
   ["Pull"
-   ("u" "pull from remote origin" gis--pull-dispatch)])
+   ("u" "pull from remote origin" gis/pull)])
 
 (transient-define-prefix gis-dispatch-rebase()
   "Gis transient prefix for rebase."
   ["Rebase & Pull"
-   ("e" "rebase on specified branch" gis--rebase-origin-dispatch)
-   ("u" "rebase current origin" gis--rebase-current-origin-dispatch)])
+   ("e" "rebase on specified branch" gis/rebase-origin)
+   ("u" "rebase current origin" gis/rebase-current-origin)])
 
 (transient-define-prefix gis-dispatch-push()
   "Gis transient prefix for push."
