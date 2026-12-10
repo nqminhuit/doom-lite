@@ -392,7 +392,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
         (let ((emacs-head (pbt--head emacs)) (cfg-head (pbt--head cfg))
               (user-before (pbt--slurp pbt--user-file)))
           (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (setq prompted t))))
-            (should (doom-packages-bump nil nil t)))
+            (should (doom-packages-bump-canary)))
           (should-not prompted)
           (should (equal (pbt--pin 'a) a2))
           (should (equal (pbt--pin 'c) pbt-old))
@@ -411,7 +411,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
     (pbt--commit "c")
     (pbt--write pbt--user-file (pbt--decl 'c))
     (pbt--prepare pbt--user-file)
-    (should-not (doom-packages-bump nil nil t))
+    (should-not (doom-packages-bump-canary))
     (should (string-match-p "skipped (pinned outside doom-lite): c" (pbt--output)))
     (should (string-match-p pbt-up-to-date (pbt--output)))))
 
@@ -424,7 +424,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (pcase-let ((`(,a2 ,_c2) (pbt--two-repos)))
         (pbt--prepare pbt--module-file)
         (pbt--prepare pbt--user-file)
-        (should (doom-packages-bump nil nil t))
+        (should (doom-packages-bump-canary))
         (should (string-match-p (format "\\`updated=1\ntotal=2\npin=[^ \n]+ %s %s\n\\'" pbt-old a2)
                                 (pbt--slurp (pbt--canary-result-file))))))))
 
@@ -437,7 +437,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
         (pbt--write pbt--user-file (pbt--decl 'c c2))
         (pbt--prepare pbt--module-file)
         (pbt--prepare pbt--user-file)
-        (should-not (doom-packages-bump nil nil t))
+        (should-not (doom-packages-bump-canary))
         (should (equal (pbt--slurp (pbt--canary-result-file)) "updated=0\ntotal=2\n"))))))
 
 (ert-deftest pbt-canary-no-result-on-unresolved-repo ()
@@ -447,7 +447,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (pbt--commit "a")
       (pbt--write pbt--module-file (concat (pbt--decl 'a pbt-old) (pbt--decl 'gone pbt-old)))
       (pbt--prepare pbt--module-file)
-      (should-error (doom-packages-bump nil nil t) :type 'user-error)
+      (should-error (doom-packages-bump-canary) :type 'user-error)
       (should-not (file-exists-p (pbt--canary-result-file))))))
 
 (ert-deftest pbt-canary-no-result-without-env ()
@@ -458,7 +458,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (pbt--two-repos)
       (pbt--prepare pbt--module-file)
       (pbt--prepare pbt--user-file)
-      (should (doom-packages-bump nil nil t))
+      (should (doom-packages-bump-canary))
       (should-not (cl-remove-if-not (lambda (f) (string-match-p "result" (file-name-nondirectory f)))
                                     (directory-files-recursively pbt--root ""))))))
 
@@ -483,12 +483,23 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
                                      "_" file)))
         (should (equal (buffer-string) "2\n5\nREPO1 OLD1 NEW1\nREPO2 OLD2 NEW2\n"))))))
 
+(defun pbt--load-shell-command ()
+  "Define `doom-bump--shell-command' from bin/doom-bump, a doomscript that can't be loaded."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "bin/doom-bump" pbt-root))
+    (goto-char (point-min))
+    (unless (search-forward "(defun doom-bump--shell-command" nil t)
+      (error "bin/doom-bump has no `doom-bump--shell-command' defun"))
+    (goto-char (match-beginning 0))
+    (eval (read (current-buffer)) t)))
+
 (ert-deftest pbt-shell-command-orders-sync-smoke-push ()
+  (pbt--load-shell-command)
   (let ((doom-emacs-dir "/opt/my dir/emacs/") (doom-user-dir "/home/u/my cfg/"))
-    (let ((cmd (doom-packages-bump-shell-command)))
+    (let ((cmd (doom-bump--shell-command)))
       (should (string-match-p "\\`doom sync && DOOM_LITE_CONFIG=/home/u/my\\\\ cfg /opt/my\\\\ dir/emacs/tests/smoke.sh && doom bump --push-pending || " cmd))
       (should (string-match-p "NOT.+pushed" cmd)))
-    (let ((cmd (doom-packages-bump-shell-command t)))
+    (let ((cmd (doom-bump--shell-command t)))
       (should-not (string-match-p "smoke\\.sh" cmd))
       (should (string-match-p "\\`doom sync && doom bump --push-pending ||" cmd)))))
 
@@ -584,7 +595,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (pbt--write pbt--module-file (concat (pbt--decl 'a pbt-old) (pbt--decl 'gone pbt-old)))
       (pbt--prepare pbt--module-file)
       (let* ((before (pbt--slurp pbt--module-file))
-             (err (should-error (doom-packages-bump nil nil t) :type 'user-error)))
+             (err (should-error (doom-packages-bump-canary) :type 'user-error)))
         (should (string-match-p "Could not resolve 1 repo" (cadr err)))
         (should (equal (pbt--slurp pbt--module-file) before))))))
 
@@ -594,8 +605,68 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (pbt--commit "a")
       (pbt--write pbt--module-file (pbt--decl 'a))
       (pbt--prepare pbt--module-file)
-      (should (doom-packages-bump nil nil t))
+      (should (doom-packages-bump-canary))
       (should (string-match-p "Undo with: git checkout" (pbt--output))))))
+
+(defun pbt--canary-plan-lines ()
+  "The per-update lines and the N-of-M line of the current output, with commit SHAs masked."
+  (mapcar (lambda (l) (replace-regexp-in-string "\\b[0-9a-f]\\{7,40\\}\\b" "SHA" l))
+          (cl-remove-if-not (lambda (l) (string-match-p "-> \\|repos have updates" l))
+                            (reverse pbt-output))))
+
+(defun pbt--plan-fixture (bump)
+  "Run BUMP in a fresh fixture of three in-tree pins (two behind, one current); return its plan lines."
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")))
+      (pbt--commit "a")
+      (pbt--commit "b")
+      (let ((c2 (pbt--commit "c")))
+        (pbt--write pbt--module-file (concat (pbt--decl 'a) (pbt--decl 'b) (pbt--decl 'c c2)))
+        (pbt--prepare pbt--module-file)
+        (funcall bump)
+        (pbt--canary-plan-lines)))))
+
+(ert-deftest pbt-bump-has-no-canary-argument ()
+  (should (equal (func-arity #'doom-packages-bump) '(0 . 2))))
+
+(ert-deftest pbt-lisp-does-not-reference-tests-dir ()
+  (let (offenders)
+    (dolist (file (directory-files-recursively (expand-file-name "lisp/" pbt-root) ""))
+      (when (file-regular-p file)
+        (with-temp-buffer
+          (insert-file-contents file)
+          (when (string-search "tests/" (buffer-string))
+            (push (file-relative-name file pbt-root) offenders)))))
+    (when offenders
+      (ert-fail (format "lisp/ files mention \"tests/\": %s" (string-join offenders ", "))))))
+
+(ert-deftest pbt-canary-never-prompts ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")))
+      (pbt--two-repos)
+      (pbt--prepare pbt--module-file)
+      (pbt--prepare pbt--user-file)
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Canary prompted")))
+                ((symbol-function 'yes-or-no-p) (lambda (&rest _) (error "Canary prompted"))))
+        (should (doom-packages-bump-canary)))
+      (should (string-match-p "Canary: rewrote" (pbt--output))))))
+
+(ert-deftest pbt-canary-records-no-rollback ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")))
+      (doom-packages--rollback-save (list :type 'bump :time "earlier" :repos nil :commits nil))
+      (let ((before (pbt--slurp (doom-packages--rollback-file))))
+        (pbt--two-repos)
+        (pbt--prepare pbt--module-file)
+        (pbt--prepare pbt--user-file)
+        (should (doom-packages-bump-canary))
+        (should (equal (pbt--slurp (doom-packages--rollback-file)) before))))))
+
+(ert-deftest pbt-regular-and-canary-print-same-plan ()
+  (let ((regular (pbt--plan-fixture (lambda () (doom-packages-bump nil t))))
+        (canary (pbt--plan-fixture (lambda () (doom-packages-bump-canary)))))
+    (should (member "2 of 3 repos have updates" regular))
+    (should (equal regular canary))))
 
 (ert-deftest pbt-bump-prompt-mentions-push ()
   (pbt--with-env

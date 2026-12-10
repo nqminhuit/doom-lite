@@ -5,6 +5,19 @@
 
 (require 'doom-packages)
 
+(defun doom-bump--shell-command (&optional skip-smoke)
+  "The shell command to run after a bump: sync, smoke test, then push.
+With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1."
+  (let ((smoke (expand-file-name "tests/smoke.sh" doom-emacs-dir)))
+    (format "doom sync && %sdoom bump --push-pending || { echo %s >&2; exit 1; }"
+            (if skip-smoke
+                ""
+              (format "DOOM_LITE_CONFIG=%s %s && "
+                      (shell-quote-argument (directory-file-name doom-user-dir))
+                      (shell-quote-argument smoke)))
+            (shell-quote-argument
+             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it, or run 'doom rollback'."))))
+
 (defcli! bump
     ((push-pending? ("--push-pending") "Only push the last bump's commit (used internally once smoke passes)")
      (no-smoke?     ("--no-smoke") "Skip the smoke test; push right after 'doom sync'")
@@ -39,10 +52,10 @@ smoke and tests/run.sh itself. The rewritten pins stay in the working tree.
    (push-pending? (doom-packages-push-bump))
    (canary?
     ;; Test even when nothing was bumped, to catch config and environment drift.
-    (doom-packages-bump (mapcar #'intern packages) t t))
+    (doom-packages-bump-canary (mapcar #'intern packages)))
    ((doom-packages-bump (mapcar #'intern packages) (get! :suppress-prompts?))
     ;; Run in a fresh process so sync reads the rewritten pins.
-    (exit! (doom-packages-bump-shell-command no-smoke?))))
+    (exit! (doom-bump--shell-command no-smoke?))))
   t)
 
 ;;; doom-bump ends here
