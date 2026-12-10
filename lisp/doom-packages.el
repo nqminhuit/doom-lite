@@ -1356,7 +1356,7 @@ Returns non-nil if something was pushed; signals a `user-error' (after warning) 
            finally return (cons in out)))
 
 (defconst doom-packages--canary-result-env "DOOM_CANARY_RESULT"
-  "Environment variable naming the file `doom-packages-bump' writes its canary result to.")
+  "Environment variable naming the file `doom-packages-bump-canary' writes its canary result to.")
 (defconst doom-packages--canary-key-updated "updated")
 (defconst doom-packages--canary-key-total "total")
 (defconst doom-packages--canary-key-pin "pin")
@@ -1365,7 +1365,7 @@ Returns non-nil if something was pushed; signals a `user-error' (after warning) 
   "Write the canary result of a bump to FILE atomically; UPDATES and TOTAL as in `doom-packages--bump-plan'.
 The format is one `key=value' line each: `updated=N' (repos moved), `total=M'
 (repos checked) and one `pin=REPO OLD NEW' per moved repo, with full SHAs.
-tests/canary-result.sh reads it."
+The canary driver reads it."
   (let ((tmp (make-temp-file (concat file ".")))
         (coding-system-for-write 'utf-8-unix))
     (with-temp-file tmp
@@ -1382,88 +1382,100 @@ tests/canary-result.sh reads it."
               ((not (string-empty-p file))))
     (doom-packages--write-canary-result file updates total)))
 
+(defun doom-packages--bump-files (updates)
+  "The packages.el files UPDATES will rewrite."
+  (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
+
+(defun doom-packages--report-unresolved (failed)
+  "Warn about each (REPO . MSG) of FAILED that could not be resolved."
+  (pcase-dolist (`(,repo . ,msg) failed)
+    (print! (warn "Could not resolve %s, skipping: %s") repo msg)))
+
+(defun doom-packages--print-bump-plan (updates total)
+  "Check the files of UPDATES are clean, then list the UPDATES out of TOTAL repos."
+  (doom-packages--check-clean (doom-packages--bump-files updates))
+  (dolist (up updates)
+    (print! (item "%s: %s -> %s (%s)")
+            (mapconcat #'symbol-name (plist-get up :packages) ", ")
+            (doom-packages--abbrev (plist-get up :old))
+            (doom-packages--abbrev (plist-get up :new))
+            (mapconcat #'doom-packages--short-path (plist-get up :files) ", "))
+    (print-group! (print! "%s" (plist-get up :url))))
+  (print! "%d of %d repos have updates" (length updates) total))
+
+(defun doom-packages--apply-bump (updates)
+  "Rewrite the pins of UPDATES, re-read the packages and verify every pin moved."
+  (dolist (up updates)
+    (dolist (name (plist-get up :packages))
+      (doom-packages--rewrite-pin name (plist-get up :old) (plist-get up :new))))
+  (doom-initialize-packages t)
+  (dolist (up updates)
+    (dolist (name (plist-get up :packages))
+      (unless (equal (downcase (or (doom-package-get name :pin) "")) (plist-get up :new))
+        (user-error "%s's :pin did not change to %s after rewriting; check its declaration"
+                    name (plist-get up :new))))))
+
 ;;;###autoload
-(defun doom-packages-bump (&optional names yes? canary?)
+(defun doom-packages-bump (&optional names yes?)
   "Move the pins of NAMES (default: all installed packages) to upstream HEAD.
 Shows what would change and asks first, unless YES? is non-nil.
 Commits the pins it writes but does not push; see `doom-packages-push-bump'.
-With CANARY?, never ask, skip pins declared outside `doom-emacs-dir', and leave
-no commit or rollback record, only the rewritten pins in the working tree, and
-write the result file named by $DOOM_CANARY_RESULT once the pins are verified.
 Returns non-nil if it wrote pins. Does not sync."
   (doom-packages--require-git)
   (doom-initialize-packages)
   (pcase-let ((`(,updates ,total ,failed) (doom-packages--bump-plan names)))
-    (pcase-dolist (`(,repo . ,msg) failed)
-      (print! (warn "Could not resolve %s, skipping: %s") repo msg))
-    (when (and canary? failed)
-      (user-error "Could not resolve %d repo(s); a fresh install would fail" (length failed)))
-    (when canary?
-      (pcase-let ((`(,in . ,out) (doom-packages--split-in-tree updates)))
-        (dolist (up out)
-          (print! (item "skipped (pinned outside doom-lite): %s")
-                  (mapconcat #'symbol-name (plist-get up :packages) ", ")))
-        (setq updates in)))
+    (doom-packages--report-unresolved failed)
     (if (null updates)
-        (progn
-          (when canary? (doom-packages--maybe-write-canary-result nil total))
-          (print! (success "All pins are current"))
-          nil)
-      (doom-packages--check-clean
-       (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
-      (dolist (up updates)
-        (print! (item "%s: %s -> %s (%s)")
-                (mapconcat #'symbol-name (plist-get up :packages) ", ")
-                (doom-packages--abbrev (plist-get up :old))
-                (doom-packages--abbrev (plist-get up :new))
-                (mapconcat #'doom-packages--short-path (plist-get up :files) ", "))
-        (print-group! (print! "%s" (plist-get up :url))))
-      (print! "%d of %d repos have updates" (length updates) total)
-      (when (or yes? canary? (y-or-n-p (format! "  %s" "Commit these pins, then sync, smoke-test and push?")))
-        (let ((files (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
-              (originals nil))
-          (dolist (file files)
+        (progn (print! (success "All pins are current"))
+               nil)
+      (doom-packages--print-bump-plan updates total)
+      (when (or yes? (y-or-n-p (format! "  %s" "Commit these pins, then sync, smoke-test and push?")))
+        (let ((originals nil))
+          (dolist (file (doom-packages--bump-files updates))
             (push (cons file (doom-packages--file-bytes file)) originals))
           ;; Record even if a later rewrite fails: some files may already be written.
           (unwind-protect
-              (dolist (up updates)
-                (dolist (name (plist-get up :packages))
-                  (doom-packages--rewrite-pin name (plist-get up :old) (plist-get up :new))))
-            (unless canary? (doom-packages--record-bump updates originals)))
-          (doom-initialize-packages t)
-          (dolist (up updates)
-            (dolist (name (plist-get up :packages))
-              (unless (equal (downcase (or (doom-package-get name :pin) "")) (plist-get up :new))
-                (user-error "%s's :pin did not change to %s after rewriting; check its declaration"
-                            name (plist-get up :new)))))
-          (if canary?
-              (progn
-                (doom-packages--maybe-write-canary-result updates total)
-                (print! (success "Canary: rewrote the pins of %d repos in the working tree, nothing committed")
-                        (length updates))
-                (print! "Undo with: git checkout -- '*packages.el' && doom sync"))
-            (let ((commits (doom-packages--commit-bump updates)))
-              (doom-packages--rollback-save
-               (list :type 'bump :time (format-time-string "%FT%T%z")
-                     :repos (doom-packages--record-repos updates)
-                     :commits commits))
-              (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
-                      (length updates) (doom-packages--describe-commits commits))))
-          t)))))
+              (doom-packages--apply-bump updates)
+            (doom-packages--record-bump updates originals)))
+        (let ((commits (doom-packages--commit-bump updates)))
+          (doom-packages--rollback-save
+           (list :type 'bump :time (format-time-string "%FT%T%z")
+                 :repos (doom-packages--record-repos updates)
+                 :commits commits))
+          (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
+                  (length updates) (doom-packages--describe-commits commits)))
+        t))))
 
 ;;;###autoload
-(defun doom-packages-bump-shell-command (&optional skip-smoke)
-  "The shell command to run after a bump: sync, smoke test, then push.
-With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1."
-  (let ((smoke (expand-file-name "tests/smoke.sh" doom-emacs-dir)))
-    (format "doom sync && %sdoom bump --push-pending || { echo %s >&2; exit 1; }"
-            (if skip-smoke
-                ""
-              (format "DOOM_LITE_CONFIG=%s %s && "
-                      (shell-quote-argument (directory-file-name doom-user-dir))
-                      (shell-quote-argument smoke)))
-            (shell-quote-argument
-             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it, or run 'doom rollback'."))))
+(defun doom-packages-bump-canary (&optional names)
+  "Rewrite the pins of NAMES (default: all) inside `doom-emacs-dir' to upstream HEAD.
+Never asks, leaves no commit or rollback record, only the rewritten pins in the
+working tree, and writes the result file named by $DOOM_CANARY_RESULT once the
+pins are verified. Pins declared outside `doom-emacs-dir' are skipped.
+Returns non-nil if it wrote pins. Does not sync."
+  (doom-packages--require-git)
+  (doom-initialize-packages)
+  (pcase-let ((`(,updates ,total ,failed) (doom-packages--bump-plan names)))
+    (doom-packages--report-unresolved failed)
+    (when failed
+      (user-error "Could not resolve %d repo(s); a fresh install would fail" (length failed)))
+    (pcase-let ((`(,in . ,out) (doom-packages--split-in-tree updates)))
+      (dolist (up out)
+        (print! (item "skipped (pinned outside doom-lite): %s")
+                (mapconcat #'symbol-name (plist-get up :packages) ", ")))
+      (setq updates in))
+    (if (null updates)
+        (progn
+          (doom-packages--maybe-write-canary-result nil total)
+          (print! (success "All pins are current"))
+          nil)
+      (doom-packages--print-bump-plan updates total)
+      (doom-packages--apply-bump updates)
+      (doom-packages--maybe-write-canary-result updates total)
+      (print! (success "Canary: rewrote the pins of %d repos in the working tree, nothing committed")
+              (length updates))
+      (print! "Undo with: git checkout -- '*packages.el' && doom sync")
+      t)))
 
 ;;; ** Rollback
 
