@@ -106,3 +106,11 @@ This list is canonicalized manually; duplicates are removed here.")
 ;; table rather than replacing it with a fresh one.
 (modify-syntax-entry ?# "<" containerfile-mode-syntax-table)
 (modify-syntax-entry ?\n ">" containerfile-mode-syntax-table)
+
+;;; auto-mode-alist
+
+(dolist (mode '(("/\\(?:Docker\\|Container\\)file\\(?:\\.[^/]*\\)?\\'" . containerfile-mode)
+                ("\\.dockerfile\\'" . containerfile-mode)
+                ("\\.proto\\'" . m-proto-mode)
+                ("\\.ps\\(?:1\\|m1\\|d1\\)\\'" . m-powershell-mode)))
+  (add-to-list 'auto-mode-alist mode))
