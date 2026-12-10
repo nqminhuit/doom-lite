@@ -110,4 +110,31 @@ The visited file is bound to `file'."
       (+vc-gutter-update-h)
       (should (= (1+ before) updates)))))
 
+(defvar magit-post-refresh-hook nil)
+
+(defun mvg--diff-hl-config-body ()
+  "Eval the `:config' forms of `use-package! diff-hl' in config.el, as loading diff-hl does."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "modules/ui/vc-gutter/config.el" mvg--root))
+    (goto-char (point-min))
+    (let (forms body)
+      (condition-case nil
+          (while t (push (read (current-buffer)) forms))
+        (end-of-file nil))
+      (let* ((form (seq-find (lambda (f) (and (eq (car-safe f) 'use-package!)
+                                              (eq (cadr f) 'diff-hl)))
+                             forms))
+             (tail (cdr (memq :config (cddr form)))))
+        (while (and tail (not (keywordp (car tail))))
+          (push (pop tail) body))
+        ;; Doom-only helpers such as `set-popup-rule!' are not loaded here; skip those forms.
+        (dolist (f (nreverse body))
+          (condition-case nil (eval f t) (void-function nil)))))))
+
+(ert-deftest vc-gutter/magit-refresh-does-not-run-diff-hl-post-refresh ()
+  (let ((magit-post-refresh-hook nil))
+    (mvg--diff-hl-config-body)
+    (should (fboundp '+vc-gutter-update-h))
+    (should-not (memq #'diff-hl-magit-post-refresh magit-post-refresh-hook))))
+
 ;;; mod-vc-gutter-tests.el ends here

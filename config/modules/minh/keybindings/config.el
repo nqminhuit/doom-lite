@@ -104,7 +104,10 @@
  (:after eglot
          :map eglot-mode-map :n "C-t" nil
          :n "=" #'eglot-format
-         (:leader (:prefix "c" :desc "Organize imports" "o" #'eglot-code-action-organize-imports)))
+         ;; `:leader' would bind in the global `doom-leader-map'; the leader
+         ;; prefix in the mode's own state map is only active where eglot is.
+         (:prefix doom-leader-key
+          :desc "Organize imports" :nvm "c o" #'eglot-code-action-organize-imports))
 
  ;; `:leader' is an alias for `(:map doom-leader-map ...)' -- it always
  ;; targets that single global map, so it cannot be scoped with an outer
