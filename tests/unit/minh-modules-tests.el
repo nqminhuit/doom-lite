@@ -12,7 +12,7 @@
 (defconst minh-tests--modules (expand-file-name "modules/minh/" (tcd-config-dir)))
 
 (load (expand-file-name "utils/autoload.el" minh-tests--modules) nil t)
-(load (expand-file-name "gis/autoload.el" minh-tests--modules) nil t)
+(load (expand-file-name "gis/autoload/transients.el" minh-tests--modules) nil t)
 
 ;;; mm--get-file-names
 
@@ -197,7 +197,7 @@
         (let ((status (call-process (expand-file-name invocation-name invocation-directory)
                                     nil buf nil "--batch" "-Q" "--eval"
                                     (format "(load %S nil t)"
-                                            (expand-file-name "gis/autoload.el" minh-tests--modules)))))
+                                            (expand-file-name "gis/autoload/transients.el" minh-tests--modules)))))
           (unless (eql status 0)
             (ert-fail (format "exit %s:\n%s" status (with-current-buffer buf (buffer-string))))))
       (kill-buffer buf))))
@@ -253,6 +253,184 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                      "No file selected"))
       (should-not found)
       (should (eq (cadr (memq :require-match read-args)) t)))))
+
+;;; gis branch prompts, progress, module files and transient wiring
+
+(defconst minh-tests--gis-branch "feat")
+
+(defmacro minh-tests--with-gis-root (root &rest body)
+  "Run BODY with ROOT bound to a fresh temp directory that `gis--get-gis-marker' returns."
+  (declare (indent 1))
+  `(let ((,root (file-name-as-directory (make-temp-file "minh-gis-root" t))))
+     (unwind-protect
+         (cl-letf (((symbol-function 'gis--get-gis-marker) (lambda () ,root)))
+           ,@body)
+       (delete-directory ,root t))))
+
+(defun minh-tests--write-file (file text)
+  (with-temp-file file (insert text)))
+
+(ert-deftest minh-gis/read-branch-offers-branches-and-binds-root ()
+  (minh-tests--with-gis-root root
+    (let (calls)
+      (cl-letf (((symbol-function 'gis--branches) (lambda () '("main" "feat")))
+                ((symbol-function 'completing-read)
+                 (lambda (_prompt collection _predicate require-match)
+                   (push (list collection require-match default-directory completion-ignore-case)
+                         calls)
+                   "main")))
+        (should (equal (gis--read-branch "Branch: ") "main"))
+        (should (equal (gis--read-branch "Branch: " t) "main")))
+      (should (equal (reverse calls)
+                     (list (list '("main" "feat") nil root t)
+                           (list '("main" "feat") t root t)))))))
+
+(ert-deftest minh-gis/branch-prompts-require-match-only-where-local ()
+  (minh-tests--with-gis-root _root
+    (let (required)
+      (cl-letf (((symbol-function 'gis--branches) (lambda () (list minh-tests--gis-branch)))
+                ((symbol-function 'completing-read)
+                 (lambda (_prompt _collection _predicate require-match)
+                   (push require-match required)
+                   minh-tests--gis-branch))
+                ((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
+                ((symbol-function 'gis--call-gis-shell) #'ignore)
+                ((symbol-function 'gis--call-gis-function) #'ignore))
+        (gis/delete-branch)
+        (should (equal required '(t)))
+        (setq required nil)
+        (gis/push)
+        (should (equal required '(t)))
+        (setq required nil)
+        (call-interactively #'gis/checkout)
+        (should (equal required '(nil)))
+        (setq required nil)
+        (call-interactively #'gis/rebase-origin)
+        (should (equal required '(nil)))
+        (setq required nil)
+        (call-interactively #'gis/prune-local-merged-branch)
+        (should (equal required '(nil)))))))
+
+(ert-deftest minh-gis/call-gis-function-adds-progress ()
+  (minh-tests--with-gis-root _root
+    (let (sent)
+      (cl-letf (((symbol-function 'gis--command-buffer) (lambda (_root) nil))
+                ((symbol-function 'gis--run-command)
+                 (lambda (args _label _buffer) (push args sent))))
+        (gis--call-gis-function '("fetch") "x")
+        (gis--call-gis-function '("fetch") "x" t))
+      (should (equal (reverse sent) '(("fetch" "--progress") ("fetch")))))))
+
+(ert-deftest minh-gis/commands-send-progress-once ()
+  (minh-tests--with-gis-root _root
+    (let (sent)
+      (cl-letf (((symbol-function 'gis--command-buffer) (lambda (_root) nil))
+                ((symbol-function 'gis--run-command)
+                 (lambda (args _label _buffer) (push args sent)))
+                ((symbol-function 'gis--branches) (lambda () (list minh-tests--gis-branch)))
+                ((symbol-function 'completing-read) (lambda (&rest _) minh-tests--gis-branch)))
+        (gis/fetch)
+        (gis/pull)
+        (gis/remote-prune-origin)
+        (gis/rebase-current-origin)
+        (gis/checkout minh-tests--gis-branch)
+        (gis/rebase-origin minh-tests--gis-branch)
+        (gis/prune-local-merged-branch)
+        (gis/push '("-f ")))
+      (should (equal (reverse sent)
+                     `(("fetch" "--progress")
+                       ("pull" "--progress")
+                       ("remote-prune-origin" "--progress")
+                       ("rebase-current-origin" "--progress")
+                       ("co" ,minh-tests--gis-branch "--progress")
+                       ("rebase-origin" ,minh-tests--gis-branch "--progress")
+                       ("prune" ,minh-tests--gis-branch "--progress")
+                       ("push" ,minh-tests--gis-branch "--no-interactive" "-f" "--progress")))))))
+
+(ert-deftest minh-gis/create-branch-sends-no-progress ()
+  (minh-tests--with-gis-root _root
+    (let (sent)
+      (cl-letf (((symbol-function 'gis--command-buffer) (lambda (_root) nil))
+                ((symbol-function 'gis--run-command)
+                 (lambda (args _label _buffer) (push args sent)))
+                ((symbol-function 'read-string) (lambda (&rest _) "x"))
+                ((symbol-function 'completing-read-multiple) (lambda (&rest _) '("m1")))
+                ((symbol-function 'gis--parse-modules) (lambda () '("m1" "m2"))))
+        (gis/create-branch))
+      (should (equal sent '(("cb" "x" "m1")))))))
+
+(ert-deftest minh-gis/parse-modules-reads-gitmodules-tab-and-space-indents ()
+  (minh-tests--with-gis-root root
+    (minh-tests--write-file (expand-file-name ".gitmodules" root)
+                            "[submodule \"api\"]\n\tpath = api\n\turl = x\n[submodule \"web\"]\n    path = web\n")
+    (let ((default-directory root))
+      (should (equal (gis--parse-modules) '("api" "web"))))))
+
+(ert-deftest minh-gis/parse-modules-prefers-gis-modules ()
+  (minh-tests--with-gis-root root
+    (minh-tests--write-file (expand-file-name ".gitmodules" root) "\tpath = old\n")
+    (minh-tests--write-file (expand-file-name ".gis-modules" root) "path = svc\npath = lib\n")
+    (let ((default-directory root))
+      (should (equal (gis--parse-modules) '("svc" "lib"))))))
+
+(ert-deftest minh-gis/parse-modules-errors-without-module-files ()
+  (minh-tests--with-gis-root root
+    (let ((default-directory root))
+      (let ((err (should-error (gis--parse-modules) :type 'user-error)))
+        (should (string-match-p "No .gis-modules or .gitmodules"
+                                (error-message-string err)))))))
+
+(defconst minh-tests--gis-deleted-suffixes
+  '(gis--fetch-dispatch gis--refresh-dispatch gis--spin-out-dispatch
+    gis--delete-dispatch gis--pull-dispatch gis--rebase-current-origin-dispatch))
+
+(defconst minh-tests--gis-prefixes
+  '(gis-dispatch gis-dispatch-f gis-dispatch-branch
+    gis-dispatch-pull gis-dispatch-rebase gis-dispatch-push))
+
+(defun minh-tests--suffix-symbols (tree)
+  "Command symbols of the transient suffix entries (KEY DESC COMMAND) in TREE."
+  (cond ((vectorp tree) (minh-tests--suffix-symbols (append tree nil)))
+        ((consp tree)
+         (append (let ((command (nth 2 tree)))
+                   (and (stringp (nth 0 tree)) (stringp (nth 1 tree))
+                        (symbolp command) command
+                        (list command)))
+                 (mapcan #'minh-tests--suffix-symbols tree)))))
+
+(defun minh-tests--prefix-suffixes ()
+  "Command symbols referenced by the six gis prefixes, read from transients.el."
+  (let (commands)
+    (with-temp-buffer
+      (insert-file-contents (expand-file-name "gis/autoload/transients.el" minh-tests--modules))
+      (goto-char (point-min))
+      (while (re-search-forward "^(transient-define-prefix " nil t)
+        (goto-char (match-beginning 0))
+        (let ((form (read (current-buffer))))
+          (when (memq (cadr form) minh-tests--gis-prefixes)
+            (setq commands (append (minh-tests--suffix-symbols (cddr form)) commands))))))
+    (delete-dups commands)))
+
+(ert-deftest minh-gis/prefixes-name-real-commands ()
+  (dolist (old minh-tests--gis-deleted-suffixes)
+    (should-not (fboundp old)))
+  (should (commandp 'gis/checkout))
+  (should (commandp 'gis/rebase-origin))
+  (let ((suffixes (minh-tests--prefix-suffixes)))
+    (should (member 'gis/checkout suffixes))
+    (should (member 'gis--push-dispatch suffixes))
+    (dolist (command suffixes)
+      (should (commandp command)))))
+
+(ert-deftest minh-gis/magit-status-or-status-refreshes-in-gis-buffer ()
+  (let (refreshed magit-called)
+    (with-temp-buffer
+      (gis-status-mode)
+      (cl-letf (((symbol-function 'gis/status) (lambda () (setq refreshed t)))
+                ((symbol-function 'magit-status) (lambda (&rest _) (setq magit-called t))))
+        (gis/magit-status-or-status)))
+    (should refreshed)
+    (should-not magit-called)))
 
 ;;; m--fd-args
 
