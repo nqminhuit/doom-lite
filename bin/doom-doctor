@@ -86,8 +86,8 @@ Exits with status 1 if any errors were found (warnings alone exit 0)."
                 (file-equal-p doom-emacs-dir "~/.config/emacs"))
       (warn! "Doom is installed in a non-standard location")
       (explain! "The standard locations are ~/.config/emacs or ~/.emacs.d. Emacs will fail "
-                "to load Doom if it is not explicitly told where to look for it. In Emacs 29+, "
-                "this is possible with the --init-directory option:\n\n"
+                "to load Doom if it is not explicitly told where to look for it. This "
+                "is possible with the --init-directory option:\n\n"
                 "  $ emacs --init-directory '" (abbreviate-file-name doom-emacs-dir) "'"))
     (let (found?)
       (dolist (file '("~/_emacs" "~/.emacs" "~/.emacs.el" "~/.emacs.d" "~/.config/emacs"))

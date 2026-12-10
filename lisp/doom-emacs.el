@@ -223,7 +223,7 @@ Otherwise, `en/disable-command' (in novice.el.gz) is hardcoded to write them to
 ;; PERF: Disabling BPA makes redisplay faster, but might produce incorrect
 ;;   reordering of bidirectional text with embedded parentheses (and other
 ;;   bracket characters whose 'paired-bracket' Unicode property is non-nil).
-(setq bidi-inhibit-bpa t)  ; Emacs 27+ only
+(setq bidi-inhibit-bpa t)
 
 ;; Reduce rendering/line scan work for Emacs by not rendering cursors or regions
 ;; in non-focused windows.
@@ -344,7 +344,7 @@ Otherwise, `en/disable-command' (in novice.el.gz) is hardcoded to write them to
       ;; 1. Emacs generates long file paths for its auto-save files; long =
       ;;    `auto-save-list-file-prefix' + `buffer-file-name'. If too long, some
       ;;    filesystems (*cough*Windows) will murder your family. `sha1'
-      ;;    compresses the path into a ~40 character hash (Emacs 28+ only)!
+      ;;    compresses the path into a ~40 character hash!
       ;; 2. The default transform rule writes TRAMP auto-save files to
       ;;    `temporary-file-directory', which TRAMP doesn't like! It'll prompt
       ;;    you about it every time an auto-save file is written, unless
@@ -587,7 +587,7 @@ A few places use the backup file name so paths don't get too long."
   (tooltip-mode -1))
 
 ;; FIX: The native border "consumes" a pixel of the fringe on righter-most
-;;   splits, `window-divider' does not. Available since Emacs 25.1.
+;;   splits, `window-divider' does not.
 (setq window-divider-default-places t
       window-divider-default-bottom-width 1
       window-divider-default-right-width 1)

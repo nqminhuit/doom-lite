@@ -64,8 +64,8 @@ In tty Emacs, messages are suppressed completely."
   "Toggle line numbers.
 
 Cycles through regular, relative and no line numbers. The order depends on what
-`display-line-numbers-type' is set to. If you're using Emacs 26+, and
-visual-line-mode is on, this skips relative and uses visual instead.
+`display-line-numbers-type' is set to. If `visual-line-mode' is on, this skips
+relative and uses visual instead.
 
 See `display-line-numbers' for what these values mean."
   (interactive)

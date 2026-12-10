@@ -302,9 +302,8 @@ Each function is passed one argument: the doom-profile being started up."
   "Bootstrap the Doom session ahead."
   (when (and (not doom-profile)
              (doom-context-push 'startup))
-    ;; Since Emacs 27, package initialization occurs before `user-init-file' is
-    ;; loaded, but after `early-init-file'. Doom handles package initialization,
-    ;; so we must prevent Emacs from doing it again.
+    ;; Package initialization occurs before `user-init-file' is loaded, but after
+    ;; `early-init-file'. Doom handles it, so prevent Emacs from doing it again.
     (setq package-enable-at-startup nil)
 
     (if interactive?
