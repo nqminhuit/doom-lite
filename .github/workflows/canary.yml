@@ -44,7 +44,7 @@ jobs:
           # canary.sh adds a worktree of this checkout, so it needs every ref.
           fetch-depth: 0
 
-      - uses: purcell/setup-emacs@master
+      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master as of 2026-12-10
         with:
           version: ${{ env.EMACS_VERSION }}
 
@@ -64,11 +64,15 @@ jobs:
         run: git worktree add --detach "$CANARY_DIR" "$REF"
 
       - name: Restore package cache
-        uses: actions/cache@v4
+        id: pkgs-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.CANARY_DIR }}/.local/packages
-          key: canary-pkgs-${{ env.EMACS_VERSION }}-${{ hashFiles('modules/**/packages.el', 'config/packages.el') }}
-          restore-keys: canary-pkgs-${{ env.EMACS_VERSION }}-
+          # run_id makes the key unique so each run saves; restore-keys picks up the newest prior cache.
+          key: canary-pkgs-${{ env.EMACS_VERSION }}-${{ hashFiles('modules/**/packages.el', 'config/packages.el') }}-${{ github.run_id }}
+          restore-keys: |
+            canary-pkgs-${{ env.EMACS_VERSION }}-${{ hashFiles('modules/**/packages.el', 'config/packages.el') }}-
+            canary-pkgs-${{ env.EMACS_VERSION }}-
 
       - name: Restore grammar cache
         uses: actions/cache@v4
@@ -88,6 +92,14 @@ jobs:
           DOOM_CANARY_GRAMMARS: ${{ env.GRAMMARS_DIR }}
           XDG_STATE_HOME: ${{ env.STATE_DIR }}
         run: tests/canary.sh
+
+      - name: Save package cache
+        # Even when the canary fails, the packages it built are worth keeping.
+        if: always() && steps.pkgs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CANARY_DIR }}/.local/packages
+          key: canary-pkgs-${{ env.EMACS_VERSION }}-${{ hashFiles('modules/**/packages.el', 'config/packages.el') }}-${{ github.run_id }}
 
       - name: Summary
         if: always()
