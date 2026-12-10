@@ -20,6 +20,7 @@ fi
 
 run tests/smoke-guard-test.sh
 run tests/canary-guard-test.sh
+run tests/canary-result-test.sh
 for f in tests/unit/*-tests.el; do
   run emacs --batch -Q "${pre[@]}" -l "$f" -f ert-run-tests-batch-and-exit
 done

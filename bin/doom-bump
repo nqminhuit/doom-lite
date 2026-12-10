@@ -8,7 +8,7 @@
 (defcli! bump
     ((push-pending? ("--push-pending") "Only push the last bump's commit (used internally once smoke passes)")
      (no-smoke?     ("--no-smoke") "Skip the smoke test; push right after 'doom sync'")
-     (canary?       ("--canary") "Canary run: rewrite in-tree pins in the working tree (no commit), then sync and test; meant for a scratch worktree")
+     (canary?       ("--canary") "Canary run: rewrite in-tree pins in the working tree (no commit, no sync or tests); meant for a scratch worktree")
      &args packages)
   "Bump the :pin of packages to their upstream HEAD.
 
@@ -22,9 +22,13 @@ are checked. The packages.el files must be committed and clean first. Undo with
 
 With --no-smoke the smoke test is skipped and the push follows the sync.
 With --push-pending nothing is bumped; the last bump's commit is just pushed.
-With --canary only pins inside doom-lite are rewritten, nothing is asked,
-committed or pushed, runs sync, smoke and tests/run.sh even when no pin moved, and exits non-zero if sync, smoke or tests/run.sh fail.
-The rewritten pins stay in the working tree (tests/canary.sh uses a scratch worktree).
+With --canary only pins inside doom-lite are rewritten; nothing is asked,
+committed, synced, tested or pushed. If $DOOM_CANARY_RESULT names a file, the
+result is written there once the pins are rewritten and verified (or nothing
+needed bumping): `updated=N`, `total=M` and one `pin=REPO OLD NEW` line per
+moved repo. It exits 0 on success and non-zero, with no result file, if repos
+could not be resolved or the rewrite failed. tests/canary.sh then runs sync,
+smoke and tests/run.sh itself. The rewritten pins stay in the working tree.
 --canary refuses to run in the active install (it leaves no rollback record); pass -! to override."
   (when (and canary? push-pending?)
     (user-error "--canary cannot be combined with --push-pending"))
@@ -35,8 +39,7 @@ The rewritten pins stay in the working tree (tests/canary.sh uses a scratch work
    (push-pending? (doom-packages-push-bump))
    (canary?
     ;; Test even when nothing was bumped, to catch config and environment drift.
-    (doom-packages-bump (mapcar #'intern packages) t t)
-    (exit! (doom-packages-bump-shell-command nil t)))
+    (doom-packages-bump (mapcar #'intern packages) t t))
    ((doom-packages-bump (mapcar #'intern packages) (get! :suppress-prompts?))
     ;; Run in a fresh process so sync reads the rewritten pins.
     (exit! (doom-packages-bump-shell-command no-smoke?))))
