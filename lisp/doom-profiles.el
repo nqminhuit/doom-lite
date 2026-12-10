@@ -216,7 +216,7 @@ Regenerates the last profile if RELOAD? is non-nil."
      (add-hook 'doom-startup-functions #'doom--startup-loaddefs-modules 60))))
 
 (defun doom-profile--generate-loaddefs-packages (_profile)
-  (doom-packages--check-built)
+  (doom-packages-check-built)
   (doom-file-write
    "70-doom-package-loaddefs.init.el"
    `((defun doom--startup-loaddefs-packages (_profile)

@@ -7,33 +7,6 @@
 
 
 ;;
-;;; * Variables
-
-;; None yet!
-
-
-;;
-;;; * Helpers
-
-(defun doom-gc--eln ()
-  (if-let* ((dirs
-             (cl-delete (expand-file-name comp-native-version-dir doom-packages--eln-output-path)
-                        (when (file-directory-p doom-packages--eln-output-path)
-                          (directory-files doom-packages--eln-output-path t "^[^.]" t))
-                        :test #'file-equal-p)))
-      (progn
-        (print! (start "Purging old native bytecode..."))
-        (print-group!
-          (dolist (dir dirs)
-            (print! (item "Deleting %S") (relpath dir doom-packages--eln-output-path))
-            (delete-directory dir 'recursive))
-          (print! (success "Purged %d directory(ies)" (length dirs))))
-        (length dirs))
-    (print! (item "No ELN directories to purge"))
-    0))
-
-
-;;
 ;;; * Commands
 
 (defcli! gc
@@ -50,7 +23,7 @@ remains lean."
   :benchmark t
   (require 'comp nil t)
   (doom-initialize-packages)
-  (doom-packages--check-built)
+  (doom-packages-check-built)
   (print! (start "Purging orphaned packages (for the emperor)..."))
   (print-group!
     (when (and (zerop (doom-packages-gc norepos-p nobuilds-p))
@@ -59,7 +32,7 @@ remains lean."
     (when (featurep 'native-compile)
       (if noeln-p
           (print! (item "Skipping native bytecode"))
-        (doom-gc--eln))))
+        (doom-packages-gc-eln))))
   t)
 
 ;;

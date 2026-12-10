@@ -176,13 +176,25 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
   "Non-nil if DIR is the doom-lite checkout, the only repo bump and rollback push."
   (file-equal-p dir doom-emacs-dir))
 
+(defconst doom-packages--dirty-checkout-format
+  "Uncommitted changes in %s; commit or stash them first")
+
+(defun doom-packages--file-dirty-p (dir file)
+  "Non-nil if FILE differs from HEAD in the checkout DIR."
+  (not (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD" "--" file)))))
+
+(defun doom-packages--check-checkout-clean (dir)
+  "Signal a `user-error' if tracked files in the checkout DIR have changes."
+  (unless (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD")))
+    (user-error doom-packages--dirty-checkout-format (abbreviate-file-name dir))))
+
 (defun doom-packages--check-clean (files)
   "Signal a `user-error' unless every file of FILES is tracked and unmodified in git."
   (let ((bad (cl-remove-if
               (lambda (file)
                 (when-let* ((top (doom-packages--toplevel file)))
                   (and (zerop (car (doom-packages--git top "ls-files" "--error-unmatch" "--" file)))
-                       (zerop (car (doom-packages--git top "diff" "--quiet" "HEAD" "--" file))))))
+                       (not (doom-packages--file-dirty-p top file)))))
               files)))
     (when bad
       (user-error "Not in git or has uncommitted changes: %s; commit or stash them first"
@@ -520,6 +532,28 @@ Returns non-nil if it wrote pins. Does not sync."
     (cdr result)))
 
 ;;;###autoload
+(defun doom-packages-upgrade (dir)
+  "Fast-forward the doom-lite checkout DIR from its remote and record the pull.
+Returns non-nil if HEAD moved, i.e. the caller should sync."
+  (let ((default-directory (file-name-as-directory dir)))
+    (unless (file-exists-p ".git")
+      (user-error "%s is not a git checkout" (abbreviate-file-name dir)))
+    (doom-packages--check-checkout-clean dir)
+    (print! (start "Pulling %s...") (path dir))
+    (let ((from (doom-packages--checkout-head dir)))
+      (print-group!
+        (unless (sh! git pull --ff-only)
+          (user-error "git pull failed in %s; resolve it (e.g. a diverged branch), then rerun doom up"
+                      (abbreviate-file-name dir))))
+      (let ((to (doom-packages--checkout-head dir)))
+        (if (equal from to)
+            (progn (print! (success "Nothing new; skipping sync"))
+                   nil)
+          ;; Lets 'doom rollback' undo the pull.
+          (doom-packages-record-up dir from to)
+          t)))))
+
+;;;###autoload
 (defun doom-packages-record-up (dir from to)
   "Save an undo record for a pull in DIR that moved HEAD from FROM to TO.
 Does nothing if HEAD did not move, so an earlier record stays."
@@ -534,7 +568,7 @@ Does nothing if HEAD did not move, so an earlier record stays."
         (user-error "Commit %s is no longer in %s's history"
                     (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir)))
       (when-let* ((dirty (cl-remove-if
-                          (lambda (f) (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD" "--" f))))
+                          (lambda (f) (not (doom-packages--file-dirty-p dir f)))
                           (plist-get c :files))))
         (user-error "%s has uncommitted changes; commit or stash them first"
                     (mapconcat #'doom-packages--short-path dirty ", "))))))
@@ -559,8 +593,7 @@ Does nothing if HEAD did not move, so an earlier record stays."
         (user-error "%s is at %s, not %s where doom up left it; roll back by hand"
                     (abbreviate-file-name dir)
                     (doom-packages--abbrev head) (doom-packages--abbrev (plist-get record :to)))))
-    (unless (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD")))
-      (user-error "Uncommitted changes in %s; commit or stash them first" (abbreviate-file-name dir)))))
+    (doom-packages--check-checkout-clean dir)))
 
 (defun doom-packages--pins-in (text)
   "Alist of (PACKAGE . PIN) for the `package!' forms of TEXT that set a literal :pin."
