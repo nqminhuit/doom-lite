@@ -147,7 +147,7 @@ The compiler misses definitions nested in lambdas, e.g. a `defun' inside an
                 (cl-incf bad)
                 (princ (format "%s:%d: [%s] %s\n" (nth 0 hit) (nth 1 hit) (nth 2 hit) (nth 3 hit))))))
           (dolist (e entries)
-            (unless (nth 2 e)
+            (unless (and (stringp (nth 2 e)) (not (string-blank-p (nth 2 e))))
               (cl-incf bad)
               (princ (format "tests/compile-allow.eld: entry for %s %S has no reason\n" (car e) (nth 1 e))))
             (unless (gethash e used)

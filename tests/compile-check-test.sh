@@ -105,6 +105,14 @@ run_check "$dir"
 check "allow-list entry without reason exits 1" [ "$RC" -eq 1 ]
 check "allow-list entry without reason is reported" grep -qF 'has no reason' <<<"$OUT"
 
+# f2. allow-list entry with a blank reason
+dir=$(new_copy blank-reason)
+copies+=("$dir")
+write_allow "$dir" '("lisp/doom-cli.el" "Unused lexical variable ‘i’" " ")'
+run_check "$dir"
+check "allow-list entry with blank reason exits 1" [ "$RC" -eq 1 ]
+check "allow-list entry with blank reason is reported" grep -qF 'has no reason' <<<"$OUT"
+
 # g. undefined function, allow-listed
 dir=$(new_copy allowed)
 copies+=("$dir")
