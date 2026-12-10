@@ -17,13 +17,13 @@
 ;; with-editor: dependency of magit and transient
 (package! with-editor
   :recipe (:host github :repo "magit/with-editor")
-  :pin "af3162ee9a996f415db10bf2ce8f79a1cd42f022")
+  :pin "160c8cfe18caf162b766ce178259dc99609a567c")
 ;; magit-section: dependency of magit, built from magit's repo
 (package! magit-section
   :recipe (:host github :repo "magit/magit" :files ("lisp/magit-section.el"))
-  :pin "9829b14d4c138cdf5f804a9fccdc329994cdd37e")
+  :pin "f9c65385873925ce2b626b994af972c90c27caaa")
 
 (package! magit
   :recipe (:host github :repo "magit/magit"
            :files ("lisp/magit*.el" "lisp/git-*.el" (:exclude "lisp/magit-section.el")))
-  :pin "9829b14d4c138cdf5f804a9fccdc329994cdd37e")
+  :pin "f9c65385873925ce2b626b994af972c90c27caaa")
