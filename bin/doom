@@ -115,7 +115,7 @@
 (defcli! doom (&args _command)
   "A command line interface to Doom Emacs.
 
-Includes package management, diagnostics, and byte-compilation.
+Includes package management and diagnostics.
 
 This tool also makes it trivial to launch Emacs out of a different folder or
 with a different private module.
@@ -133,7 +133,7 @@ ENVIRONMENT VARIABLES:
   `$DOOMDIR'
     The location of your private configuration for Doom Emacs (defaults to
     ~/.config/doom or ~/.doom.d; whichever it finds first). This is *not* the
-    place you've cloned doomemacs/core to. The `--doomdir' option also sets this
+    place you've cloned doom-lite to. The `--doomdir' option also sets this
     variable.
 
   `$DOOMPAGER'

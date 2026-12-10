@@ -76,7 +76,7 @@
   nil)
 
 ;; Doom Lite targets Emacs 31+ only, for both the CLI and interactive sessions.
-(when (< emacs-major-version 31)
+(when (version< emacs-version "31.1")
   (user-error "Detected Emacs %s, but Doom needs >=31.1" emacs-version))
 
 
@@ -398,9 +398,6 @@ Each function is passed one argument: the doom-profile being started up."
             (cons (doom-profile-cache-dir t "eln/")
                   (cdr native-comp-eln-load-path)))
 
-      (unless (boundp 'native-comp-deferred-compilation-deny-list)
-        (defvaralias 'native-comp-deferred-compilation-deny-list 'native-comp-jit-compilation-deny-list))
-
       (define-advice comp-run-async-workers (:around (fn &rest args) dont-litter-tmpdir)
         "Normally, native-comp writes a ton to /tmp. This advice redirects this
 IO to `doom-profile-cache-dir' instead, so it doesn't OOM tmpfs users and can be
@@ -413,11 +410,10 @@ safely cleaned up with \\='doom sync' or \\='doom gc'."
         (advice-add #'comp--run-async-workers :around #'comp-run-async-workers@dont-litter-tmpdir))
 
       (with-eval-after-load 'comp
-        ;; HACK: On Emacs 30.0.92, `native-comp-jit-compilation-deny-list' was
-        ;;   moved to comp-run. See emacsmirror/emacs@e6a955d24268.
+        ;; `native-comp-jit-compilation-deny-list' lives in comp-run.
         (require 'comp-run nil t)
         ;; HACK: Disable native-compilation for some troublesome packages
-        (mapc (apply-partially #'add-to-list 'native-comp-deferred-compilation-deny-list)
+        (mapc (apply-partially #'add-to-list 'native-comp-jit-compilation-deny-list)
               (list "/seq-tests\\.el\\'"
                     "/emacs-jupyter.*\\.el\\'"
                     "/with-editor\\.el\\'"))))

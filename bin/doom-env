@@ -25,14 +25,17 @@
     "^GPG_AGENT_INFO$"
     ;; Internal Doom envvars
     "^DEBUG$" "^INSECURE$" "^\\(EMACS\\|DOOM\\(LOCAL\\)?\\)DIR$"
-    "^DOOM\\(PATH\\|PROFILE\\)$" "^__"
-    ;; Claude Code session vars (incl. a messaging token) must not leak into Emacs.
-    "^CLAUDECODE$" "^CLAUDE_CODE_" "^CLAUDE_PID$" "^CLAUDE_EFFORT$")
+    "^DOOM\\(PATH\\|PROFILE\\)$" "^__")
   "Environment variables to omit from envvar files.
 
 Each string is a regexp, matched against variable names."
   :type '(repeat regexp)
   :group 'doom-cli)
+
+;; Always omitted, even when an allow rule matches (Claude Code session vars incl.
+;; a messaging token must not leak into Emacs).
+(defconst doom-env-always-deny
+  '("^CLAUDECODE$" "^CLAUDE_CODE_" "^CLAUDE_PID$" "^CLAUDE_EFFORT$"))
 
 ;;;###autoload
 (defcustom doom-env-allow '()
@@ -122,6 +125,9 @@ Emacs package. Why not use that over this? Because...
           (catch 'skip
             (let* ((var  (car (split-string env "=")))
                    (pred (doom-rpartial #'string-match-p var)))
+              (when (seq-find pred doom-env-always-deny)
+                (doom-log "cli:env: always deny %s" var)
+                (throw 'skip t))
               (when (seq-find pred deny)
                 (if (seq-find pred allow)
                     (doom-log "cli:env: allow %s" var)
@@ -142,7 +148,10 @@ Emacs package. Why not use that over this? Because...
             (unless (file-directory-p dir)
               (print! (error "Containing directory does not exist: %s" dir))
               (exit! 1)))
-          (write-region nil nil output-file)
+          ;; The file holds the whole environment (tokens); keep it private.
+          (with-file-modes #o600
+            (write-region nil nil output-file))
+          (set-file-modes output-file #o600)
           (print-group!
             (print! (success "Wrote %s") (filename output-file))))))
     t))
