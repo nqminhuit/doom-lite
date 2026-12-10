@@ -2,7 +2,7 @@
 
 (require 'subr-x)
 
-;; yasnippet defuns
+;; Helpers used by the abbrev templates
 ;;;###autoload
 (defun +java-current-package ()
   "Converts the current file's path into a namespace.

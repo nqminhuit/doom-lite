@@ -14,13 +14,6 @@
   ;; so a rebuild never deletes a module Emacs has loaded.
   (setq ghostel-module-auto-install 'download
         ghostel-module-directory (file-name-concat doom-data-dir "ghostel/"))
-  ;; REVIEW: PR more elegant solution to solaire-mode.
-  (add-hook! 'solaire-global-mode-hook :append
-    (defun +ghostel-init-solaire-h ()
-      (with-eval-after-load 'ghostel-faces
-        (let ((fc (if solaire-global-mode 'solaire-default-face 'default)))
-          (dolist (fr (cons t (frame-list)))
-            (set-face-attribute 'ghostel-default fr :inherit fc))))))
   :config
   (add-to-list 'doom-real-buffer-modes 'ghostel-mode)
 
