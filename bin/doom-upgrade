@@ -4,6 +4,7 @@
 ;;; Code:
 
 (require 'doom-packages)
+(require 'doom-packages-bump)
 
 (defcli! upgrade
     ((nobuild? ("-B") "Don't rebuild packages when hostname or Emacs version has changed"))

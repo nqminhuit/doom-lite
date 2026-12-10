@@ -4,6 +4,7 @@
 ;;; Code:
 
 (require 'doom-packages)
+(require 'doom-packages-bump)
 
 (defun doom-bump--shell-command (&optional skip-smoke)
   "The shell command to run after a bump: sync, smoke test, then push.
