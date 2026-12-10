@@ -1,4 +1,9 @@
 ;;; lisp/lib/fonts.el -*- lexical-binding: t; -*-
+;; Window-system builtins: absent from builds without X, such as CI's.
+(declare-function x-decompose-font-name "xfaces.c")
+(declare-function x-compose-font-name "xfaces.c")
+(declare-function font-info "font.c")
+
 
 ;;;###autoload
 (defvar doom-font-increment 2
