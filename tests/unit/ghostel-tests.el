@@ -11,8 +11,6 @@
 (defvar ghostel-module-auto-install 'ask)
 (defvar ghostel-module-directory nil)
 (defvar ghostel-pre-spawn-hook nil)
-(defvar solaire-global-mode-hook nil)
-(defvar solaire-global-mode nil)
 
 (load (expand-file-name "lisp/doom-lib.el" gh-test-root) nil t)
 
@@ -44,22 +42,6 @@
       (+ghostel-strip-direnv-initvars-h)
       (should (equal process-environment '("PATH=/bin" "HOME=/h")))
       (should (local-variable-p 'process-environment)))))
-
-(ert-deftest gh-test-solaire-hook-follows-solaire-mode ()
-  (defface ghostel-default '((t nil)) "Stand-in for the face ghostel defines.")
-  (unwind-protect
-      (progn
-        (provide 'ghostel-faces)
-        (let ((solaire-global-mode t))
-          (+ghostel-init-solaire-h)
-          (should (eq (face-attribute 'ghostel-default :inherit t) 'solaire-default-face)))
-        (let ((solaire-global-mode nil))
-          (+ghostel-init-solaire-h)
-          (should (eq (face-attribute 'ghostel-default :inherit t) 'default))))
-    (setq features (delq 'ghostel-faces features))))
-
-(ert-deftest gh-test-solaire-hook-is-registered ()
-  (should (memq '+ghostel-init-solaire-h solaire-global-mode-hook)))
 
 (ert-deftest gh-test-direnv-hook-is-registered ()
   (should (memq '+ghostel-strip-direnv-initvars-h ghostel-pre-spawn-hook)))

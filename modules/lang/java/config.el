@@ -27,7 +27,7 @@ If the depth is 2, the first two directories are removed: net.lissner.game.")
   (set-indent-vars! 'java-mode 'c-basic-offset))
 
 
-(use-package! java-ts-mode  ; 29.1+ only
+(use-package! java-ts-mode
   :defer t
   :init
   (set-tree-sitter! 'java-mode 'java-ts-mode 'java))

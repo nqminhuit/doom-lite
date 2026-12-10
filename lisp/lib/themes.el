@@ -6,7 +6,7 @@
 ;;;###autoload
 (defun doom--run-customize-theme-hook (fn)
   "Run FN, but suppress any writes to `custom-file'."
-  (letf! (defadvice put (:before-while (symbol prop value))
+  (letf! (defadvice put (:before-while (_symbol prop _value))
            (not (string-prefix-p "saved-" (symbol-name prop))))
     (dlet (custom--inhibit-theme-enable)
       (funcall fn)))

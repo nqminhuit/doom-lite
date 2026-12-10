@@ -239,7 +239,6 @@
 
 ;; (setq shell-command-prompt-show-cwd t)
 
-(add-to-list 'warning-suppress-types '(yasnippet backquote-change))
 (add-to-list 'warning-suppress-types '(eglot workspace/didChangeWorkspaceFolders))
 
 (add-to-list 'default-frame-alist '(fullscreen . maximized))
