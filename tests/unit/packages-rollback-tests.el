@@ -40,8 +40,8 @@
       (should-not (file-exists-p (doom-packages--rollback-file)))
       (should (string-match-p (format "%s -> %s" (substring a2 0 7) (substring pbt-old 0 7))
                               (pbt--output)))
-      (should (string-match-p "Reverts" (pbt--output)))
-      (should (equal (pbt--git (concat pbt--root "emacs/") "log" "-1" "--format=%s") "Revert \"Bump a\"")))))
+      (should (string-match-p "Drops local commit" (pbt--output)))
+      (should (equal (pbt--git (concat pbt--root "emacs/") "log" "-1" "--format=%s") "base")))))
 
 (ert-deftest prt-edited-file-refuses ()
   (prt--with-env
@@ -81,17 +81,20 @@
       (prt--bump-two-files)
       (doom-packages-push-bump)
       (should (prt--rollback t))
+      (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Revert \"Bump a\""))
       (should (equal (pbt--remote-head emacs) (pbt--head emacs)))
-      (should (equal (pbt--git cfg "log" "-1" "--format=%s") "Revert \"Bump b\""))
-      (should-not (equal (pbt--remote-head cfg) (pbt--head cfg))))))
+      ;; cfg was never pushed, so its bump is dropped rather than reverted.
+      (should (equal (pbt--git cfg "log" "-1" "--format=%s") "base"))
+      (should (equal (pbt--remote-head cfg) (pbt--head cfg))))))
 
-(ert-deftest prt-rollback-of-unpushed-bump-stays-local ()
+(ert-deftest prt-rollback-drops-unpushed-head-bump ()
   (prt--with-env
     (let ((emacs (concat pbt--root "emacs/")))
       (prt--bump-two-files)
       (let ((remote (pbt--remote-head emacs)))
         (should (prt--rollback t))
-        (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Revert \"Bump a\""))
+        (should (equal (pbt--git emacs "log" "-1" "--format=%s") "base"))
+        (should-not (string-match-p "Revert" (pbt--git emacs "log" "--format=%s")))
         (should (equal (pbt--remote-head emacs) remote))))))
 
 (ert-deftest prt-rollback-refuses-when-commit-left-history ()
@@ -197,7 +200,7 @@
         (doom-packages-record-up clone head head)
         (should (equal (doom-packages--rollback-read) before))))))
 
-(ert-deftest prt-rollback-after-rebase-reverts-relocated-commit ()
+(ert-deftest prt-rollback-after-rebase-drops-relocated-commit ()
   (prt--with-env
     (let ((emacs (concat pbt--root "emacs/")))
       (pbt--commit "a")
@@ -206,5 +209,76 @@
         (should (pbt--bump nil t))
         (pbt--rebase-onto-upstream-move emacs)
         (should (prt--rollback t))
-        (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Revert \"Bump a\""))
+        (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Unrelated"))
         (should (equal (pbt--slurp pbt--module-file) before))))))
+
+(defun prt--commit-unrelated (dir)
+  (pbt--write (concat dir "x.txt") "x\n")
+  (pbt--git dir "add" "-A")
+  (pbt--git dir "commit" "--quiet" "-m" "Unrelated"))
+
+(ert-deftest prt-pushed-p-without-upstream-uses-stored ()
+  (prt--with-env
+    (let* ((emacs (pbt--bump-a)) (head (pbt--head emacs)))
+      (pbt--git emacs "branch" "--unset-upstream")
+      (should (doom-packages--pushed-p emacs head t))
+      (should-not (doom-packages--pushed-p emacs head nil)))))
+
+(ert-deftest prt-pushed-p-with-upstream ()
+  (prt--with-env
+    (let* ((emacs (pbt--bump-a)) (head (pbt--head emacs)))
+      (should-not (doom-packages--pushed-p emacs head t))
+      (pbt--git emacs "push" "--quiet")
+      (should (doom-packages--pushed-p emacs head))
+      (prt--commit-unrelated emacs)
+      (should-not (doom-packages--pushed-p emacs (pbt--head emacs))))))
+
+(ert-deftest prt-hand-pushed-bump-is-reverted-and-pushed ()
+  (prt--with-env
+    (let ((emacs (pbt--bump-a)))
+      (pbt--git emacs "push" "--quiet")
+      (should (prt--rollback t))
+      (should (string-match-p "(pushed)" (pbt--output)))
+      (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Revert \"Bump a\""))
+      (should (equal (pbt--remote-head emacs) (pbt--head emacs))))))
+
+(ert-deftest prt-unpushed-bump-under-later-commit-is-reverted-locally ()
+  (prt--with-env
+    (let ((emacs (pbt--bump-a)))
+      (prt--commit-unrelated emacs)
+      (let ((remote (pbt--remote-head emacs)))
+        (should (prt--rollback t))
+        (should (string-match-p "both local and unpushed" (pbt--output)))
+        (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Revert \"Bump a\""))
+        (should (equal (pbt--remote-head emacs) remote))))))
+
+(ert-deftest prt-drop-reset-failure-errors ()
+  (prt--with-env
+    (let* ((emacs (pbt--bump-a))
+           (orig (symbol-function 'doom-packages--user-git)))
+      (cl-letf (((symbol-function 'doom-packages--user-git)
+                 (lambda (dir &rest args)
+                   (if (member "reset" args) (cons 1 "boom") (apply orig dir args)))))
+        (let ((err (should-error (prt--rollback t) :type 'user-error)))
+          (should (string-match-p "git reset failed in" (cadr err)))))
+      (should (equal (pbt--git emacs "log" "-1" "--format=%s") "Bump a")))))
+
+(ert-deftest prt-revert-undo-failure-is-reported ()
+  (prt--with-env
+    (prt--bump-two-files)
+    (let ((emacs (concat pbt--root "emacs/")) (cfg (concat pbt--root "cfg/")))
+      (prt--commit-unrelated emacs)
+      (prt--commit-unrelated cfg)
+      (let* ((commits (plist-get (doom-packages--rollback-read) :commits))
+             (first-dir (plist-get (car commits) :dir))
+             (last-dir (plist-get (car (last commits)) :dir))
+             (orig (symbol-function 'doom-packages--user-git)))
+        (should-not (equal first-dir last-dir))
+        (cl-letf (((symbol-function 'doom-packages--user-git)
+                   (lambda (dir &rest args)
+                     (cond ((and (equal dir last-dir) (member "--no-edit" args)) (cons 1 "boom"))
+                           ((member "reset" args) (cons 1 "boom"))
+                           (t (apply orig dir args))))))
+          (let ((err (should-error (prt--rollback t) :type 'user-error)))
+            (should (string-match-p "could not undo" (cadr err)))))
+        (should (string-match-p "^Revert" (pbt--git first-dir "log" "-1" "--format=%s")))))))

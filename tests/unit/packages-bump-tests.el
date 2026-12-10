@@ -419,7 +419,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
   (let ((doom-emacs-dir "/opt/my dir/emacs/") (doom-user-dir "/home/u/my cfg/"))
     (let ((cmd (doom-packages-bump-shell-command nil t)))
       (should (string-match-p
-               (concat "sync.*/opt/my\\\\ dir/emacs/bin/doom sync.*&& DOOM_LITE_CONFIG=/home/u/my\\\\ cfg "
+               (concat "sync.*/opt/my\\\\ dir/emacs/bin/doom -! sync.*&& DOOM_LITE_CONFIG=/home/u/my\\\\ cfg "
                        "/opt/my\\\\ dir/emacs/tests/smoke.sh.*&& DOOM_LAYOUT_FIXTURE_SKIP=1 /opt/my\\\\ dir/emacs/tests/run.sh\\'")
                cmd))
       (should-not (string-match-p "push" cmd)))))
@@ -514,3 +514,70 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
       (should-not (doom-packages--relocate-bump-commits record))
       (should (equal (plist-get (car (plist-get record :commits)) :sha) pbt-old))
       (should (equal (pbt--output) "")))))
+
+
+;;; Canary, prompts and output
+
+(ert-deftest pbt-canary-fails-when-repo-unresolvable ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")))
+      (pbt--commit "a")
+      (pbt--write pbt--module-file (concat (pbt--decl 'a pbt-old) (pbt--decl 'gone pbt-old)))
+      (pbt--prepare pbt--module-file)
+      (let* ((before (pbt--slurp pbt--module-file))
+             (err (should-error (doom-packages-bump nil nil t) :type 'user-error)))
+        (should (string-match-p "Could not resolve 1 repo" (cadr err)))
+        (should (equal (pbt--slurp pbt--module-file) before))))))
+
+(ert-deftest pbt-canary-prints-undo-hint ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")))
+      (pbt--commit "a")
+      (pbt--write pbt--module-file (pbt--decl 'a))
+      (pbt--prepare pbt--module-file)
+      (should (doom-packages-bump nil nil t))
+      (should (string-match-p "Undo with: git checkout" (pbt--output))))))
+
+(ert-deftest pbt-bump-prompt-mentions-push ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")) prompt)
+      (pbt--commit "a")
+      (pbt--write pbt--module-file (pbt--decl 'a))
+      (pbt--prepare pbt--module-file)
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (p &rest _) (setq prompt p) nil)))
+        (doom-packages-bump nil))
+      (should prompt)
+      (should (string-match-p "push" prompt)))))
+
+(ert-deftest pbt-restart-hint-only-after-push ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/")))
+      (pbt--bump-a)
+      (should-not (string-match-p "Restart Emacs" (pbt--output)))
+      (should (doom-packages-push-bump))
+      (should (string-match-p "Restart Emacs" (pbt--output))))))
+
+(ert-deftest pbt-ls-remote-has-low-speed-limit ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/"))
+          (orig (symbol-function 'make-process))
+          commands)
+      (pbt--commit "a")
+      (pbt--write pbt--module-file (pbt--decl 'a))
+      (cl-letf (((symbol-function 'make-process)
+                 (lambda (&rest args) (push (plist-get args :command) commands) (apply orig args))))
+        (pbt--bump nil nil))
+      (let ((cmd (cl-find-if (lambda (c) (member "ls-remote" c)) commands)))
+        (should cmd)
+        (should (member "http.lowSpeedTime=30" cmd))
+        (should (< (cl-position "http.lowSpeedTime=30" cmd :test #'equal)
+                   (cl-position "ls-remote" cmd :test #'equal)))))))
+
+(ert-deftest pbt-user-error-message-with-percent-is-kept ()
+  (let ((file (make-temp-file "pbt-pct")))
+    (unwind-protect
+        (progn
+          (with-temp-file file (insert ";; -*- lexical-binding: t; -*-\n(signal 'user-error (list \"Pin is 100%\"))\n"))
+          (let ((err (should-error (doom-packages--read file) :type 'user-error)))
+            (should (equal (cadr err) "Pin is 100%"))))
+      (delete-file file))))
