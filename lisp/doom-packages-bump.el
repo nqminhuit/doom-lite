@@ -151,8 +151,7 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
                            :old (plist-get plist :pin) :new sha
                            :files (delete-dups files)
                            :url (doom-packages--host-url
-                                  (if (eq (plist-get recipe :host) 'codeberg)
-                                      'codeberg doom-packages--default-host)
+                                  (doom-packages--known-host (plist-get recipe :host))
                                   :compare (plist-get recipe :repo) (plist-get plist :pin) sha))
                      updates)))))
     (list (nreverse updates) (length repos) (nreverse failed))))

@@ -65,6 +65,10 @@ FMT takes the repo \"owner/name\"; :compare also takes the old and new revision.
   "The :host symbol of RECIPE, with the default applied."
   (or (plist-get recipe :host) doom-packages--default-host))
 
+(defun doom-packages--known-host (host)
+  "HOST if `doom-packages-hosts' lists it, else the default host."
+  (if (assq host doom-packages-hosts) host doom-packages--default-host))
+
 (defun doom-packages--host-url (host kind &rest args)
   "Format HOST's url of KIND (:clone, :web or :compare) with ARGS."
   (let ((spec (cdr (assq host doom-packages-hosts))))
@@ -899,8 +903,7 @@ keys."
       (put package 'homepage
            (or (when-let* ((repo (doom-package-recipe package :repo)))
                  (doom-packages--host-url
-                  (if (eq (doom-package-recipe package :host) 'codeberg)
-                      'codeberg doom-packages--default-host)
+                  (doom-packages--known-host (doom-package-recipe package :host))
                   :web repo))
                (when-let* ((location (locate-library (symbol-name package))))
                  (with-temp-buffer
