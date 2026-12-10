@@ -1,5 +1,9 @@
 ;;; lisp/lib/text.el -*- lexical-binding: t; -*-
 
+(defvar evil-visual-beginning)
+(defvar evil-visual-end)
+(declare-function evil-visual-state-p "evil-states")
+
 (defvar-local doom--sppss-memo-last-point nil)
 (defvar-local doom--sppss-memo-last-result nil)
 

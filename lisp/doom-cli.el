@@ -1366,10 +1366,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
    (let ((threshold (ceiling (* (doom-cli-context-height context)
                                 doom-cli-pager-ratio))))
      (if (>= (let ((stdout (doom-cli-context-stdout context)))
-               (if (fboundp 'buffer-line-statistics)
-                   (car (buffer-line-statistics stdout))
-                 (with-current-buffer stdout
-                   (count-lines (point-min) (point-max)))))
+               (car (buffer-line-statistics stdout)))
              threshold)
          (cons :pager args)
        doom-cli-pager-exit-code))

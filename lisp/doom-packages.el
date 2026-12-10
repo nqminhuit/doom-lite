@@ -1083,7 +1083,7 @@ Includes build dirs of other Emacs versions. Returns the number of dirs deleted.
 
 ;;;###autoload
 (cl-defmacro package!
-    (name &rest plist &key built-in recipe ignore _pin _disable)
+    (name &rest plist &key built-in recipe _ignore _pin _disable)
   "Declares a package and how to install it (if applicable).
 
 This macro is declarative and does not load nor install packages. It is used to

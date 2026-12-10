@@ -34,6 +34,7 @@
 *.fas
 *.dat
 *.eld
+!tests/compile-allow.eld
 *.rel
 *_archive
 *_flymake.*

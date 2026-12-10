@@ -1,5 +1,8 @@
 ;;; lisp/lib/files.el -*- lexical-binding: t; -*-
 
+(declare-function magit-toplevel "magit-git")
+(declare-function magit-refresh "magit-mode")
+
 (defun doom-files--build-checks (spec &optional directory)
   "Converts simple nested series of/and forms into a series of `file-exists-p'
 calls.
