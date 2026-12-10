@@ -25,6 +25,9 @@
 ;;
 ;;; * Variables
 
+(defvar doom-cli--loading nil)
+(defvar inhibit-trace)  ; special before any `let' of it below
+
 (defgroup doom-cli nil
   "Doom's command-line interface framework."
   :link '(url-link "https://doomemacs.org/cli")
@@ -1475,7 +1478,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
                           context (cons type data))))
     5))
 
-(cl-defmethod doom-cli-handle-error (_context (type (eql 'doom-cli-invalid-prefix-error)) data)
+(cl-defmethod doom-cli-handle-error (_context (_type (eql 'doom-cli-invalid-prefix-error)) data)
   (let ((prefix (car data)))
     (print! (red "Error: `run!' called with invalid prefix %S") prefix)
     (if-let* ((suggested (cl-loop for cli being the hash-value of doom-cli--table
@@ -1864,7 +1867,6 @@ context (so you don't have to pass a context)."
                     ,@(doom-cli-context-command doom-cli--context)))
                  doom-cli--context))
 
-(defvar doom-cli--loading nil)
 (defun run! (prefix &rest args)
   "Parse and execute ARGS.
 
@@ -2178,8 +2180,8 @@ substring is edited more than once."
            (drop (if prefix (length prefix) 0))
            (minwidth
             (apply
-             #'max (or (cl-loop for cmd in (apply #'append (mapcar #'cdr commands))
-                                for cmd = (seq-drop cmd drop)
+             #'max (or (cl-loop for full in (apply #'append (mapcar #'cdr commands))
+                                for cmd = (seq-drop full drop)
                                 collect (length (doom-cli-command-string cmd)))
                        (list 15))))
            (ellipsis (doom-print--style 'dark " […]"))

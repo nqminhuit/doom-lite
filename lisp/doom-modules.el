@@ -366,8 +366,7 @@ If ENABLED-ONLY?, return nil if the containing module isn't enabled."
                             (unless (string-match-p "\\.\\." relpath)
                               (throw 'found
                                      (apply #'file-name-concat dir
-                                            (seq-take (split-string relpath "/" t) 2))))))))))
-           (module? (and dir t)))
+                                            (seq-take (split-string relpath "/" t) 2)))))))))))
       (unless dir
         (setq dir (file-name-as-directory
                    (directory-file-name (file-name-directory path)))))
