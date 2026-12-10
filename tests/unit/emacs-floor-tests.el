@@ -26,9 +26,15 @@
         (goto-char (point-min))))))
 
 (ert-deftest ef-test-doom-requires-emacs-31 ()
-  (with-temp-buffer
-    (insert-file-contents (expand-file-name "lisp/doom.el" ef-test-root))
-    (should (re-search-forward
-             "(when (< emacs-major-version 31)\n *(user-error" nil t))))
+  (let ((form (with-temp-buffer
+                (insert-file-contents (expand-file-name "lisp/doom.el" ef-test-root))
+                (goto-char (point-min))
+                (should (re-search-forward "^(when (version< emacs-version \"31.1\")" nil t))
+                (goto-char (match-beginning 0))
+                (read (current-buffer)))))
+    (let ((emacs-version "31.0.90"))
+      (should-error (eval form t) :type 'user-error))
+    (let ((emacs-version "31.1"))
+      (should-not (eval form t)))))
 
 ;;; emacs-floor-tests.el ends here

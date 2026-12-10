@@ -2,8 +2,8 @@
 ;;; $DOOMDIR/packages.el
 
 ;; Declare packages here and run 'doom sync'. Every package needs a `:recipe'
-;; (`:host', `:repo', optional `:files') and a full-SHA `:pin'; bump a package
-;; by editing its `:pin'. Disable a module's package with `:disable t'.
+;; (`:host', `:repo', optional `:files') and a full-SHA `:pin'; pins are bumped
+;; with `doom bump [PACKAGE]'. Disable a module's package with `:disable t'.
 
 (package! pulsar :recipe (:host github :repo "protesilaos/pulsar")
   :pin "83d53271a0ec2728ef36b45704d47bafd170e814")

@@ -79,20 +79,22 @@ in."
 
   (print! (start "Checking for Emacs config conflicts..."))
   (print-group!
-    (unless (or (file-equal-p doom-emacs-dir "~/.emacs.d")
+    (unless (or (getenv "EMACSDIR")
+                (file-equal-p doom-emacs-dir "~/.emacs.d")
                 (file-equal-p doom-emacs-dir "~/.config/emacs"))
-      (print! (warn "Doom is installed in a non-standard location"))
+      (warn! "Doom is installed in a non-standard location")
       (explain! "The standard locations are ~/.config/emacs or ~/.emacs.d. Emacs will fail "
                 "to load Doom if it is not explicitly told where to look for it. In Emacs 29+, "
                 "this is possible with the --init-directory option:\n\n"
                 "  $ emacs --init-directory '" (abbreviate-file-name doom-emacs-dir) "'"))
     (let (found?)
       (dolist (file '("~/_emacs" "~/.emacs" "~/.emacs.el" "~/.emacs.d" "~/.config/emacs"))
-        (when (and (file-exists-p file)
+        (when (and (not (getenv "EMACSDIR"))
+                   (file-exists-p file)
                    (not (file-equal-p file doom-emacs-dir)))
           (setq found? t)
-          (print! (warn "Found another Emacs config: %s (%s)")
-                  file (if (file-directory-p file) "directory" "file"))))
+          (warn! "Found another Emacs config: %s (%s)"
+                 file (if (file-directory-p file) "directory" "file"))))
       (when found?
         (explain! "Having multiple Emacs configs may prevent Doom from loading properly. Emacs "
                   "will load the first it finds and ignore the rest. If Doom isn't starting up "
@@ -116,10 +118,10 @@ in."
       (cl-destructuring-bind (status . output)
           (doom-call-process "fc-list" "" "family")
         (if (not (zerop status))
-            (print! (error "There was an error running `fc-list'. Is fontconfig installed correctly?"))
+            (error! "There was an error running `fc-list'. Is fontconfig installed correctly?")
           (insert output)
           (unless (re-search-backward "Symbola" nil t)
-            (print! (warn "Failed to locate the 'Symbola' font on your system"))
+            (warn! "Failed to locate the 'Symbola' font on your system")
             (explain! "Symbola is Emacs' fallback font. It is used when no other active font can "
                       "render certain characters. This render failure can cause crash Emacs in "
                       "cases and massive slowdowns in other. It would be wise to have this font "
@@ -136,23 +138,25 @@ in."
                     xdg-dir
                   doom-dir)))
       (when (file-equal-p dir doom-emacs-dir)
-        (print! (error "Doom was cloned to %S, not ~/.emacs.d or ~/.config/emacs"
-                       (path dir)))
+        (error! "Doom was cloned to %S, not ~/.emacs.d or ~/.config/emacs"
+                (path dir))
         (explain! "Doom's source and your private Doom config have to live in separate directories. "
                   "Putting them in the same directory (without changing the DOOMDIR environment "
                   "variable) will cause errors on startup."))
-      (when (and (not (file-equal-p xdg-dir doom-dir))
+      ;; An explicit $DOOMDIR always wins, so a second config is not a conflict.
+      (when (and (not (getenv "DOOMDIR"))
+                 (not (file-equal-p xdg-dir doom-dir))
                  (file-directory-p xdg-dir)
                  (file-directory-p doom-dir))
-        (print! (warn "Detected two private configs, in %s and %s")
-                (abbreviate-file-name xdg-dir)
-                doom-dir)
+        (warn! "Detected two private configs, in %s and %s"
+               (abbreviate-file-name xdg-dir)
+               doom-dir)
         (explain! "The second directory will be ignored, as it has lower precedence."))))
 
   (print! (start "Checking for common environmental issues..."))
   (print-group!
     (unless (file-writable-p temporary-file-directory)
-      (print! (error "Your temporary file directory is not writable!"))
+      (error! "Your temporary file directory is not writable!")
       (explain! "Emacs and Doom uses this directory to store temporary files. It is currently "
                 "set to:\n\n"
                 (format "  %s\n\n" temporary-file-directory)
@@ -165,19 +169,6 @@ in."
   (mapc #'elc-check-dir doom-module-load-path)
   (elc-check-dir (doom-packages--build-root))
 
-  (print! (start "Checking for problematic git global settings..."))
-  (if (executable-find "git")
-      (when (zerop (car (doom-call-process "git" "config" "--global" "--get-regexp" "^url\\.git://github\\.com")))
-        (warn! "Detected insteadOf rules in your global gitconfig.")
-        (explain! "Doom's package manager heavily relies on git. In particular, many of its packages "
-                  "are hosted on github. Rewrite rules like these will break it:\n\n"
-                  "  [url \"git://github.com\"]\n"
-                  "  insteadOf = https://github.com\n\n"
-                  "Please remove them from your gitconfig or use a conditional includeIf rule to "
-                  "only apply your rewrites to specific repositories. See "
-                  "'https://git-scm.com/docs/git-config#_includes' for more information."))
-    (error! "Couldn't find the `git' binary; this a hard dependecy for Doom!"))
-
   (print! (start "Checking Doom Emacs..."))
   (condition-case-unless-debug ex
       (print-group!
@@ -186,10 +177,9 @@ in."
         (doom-initialize-packages)
 
         (print! (success "Initialized Doom Emacs %s") (doom-version))
-        (print!
-         (if (hash-table-p doom-modules)
-             (success "Detected %d modules" (hash-table-count doom-modules))
-           (warn "Failed to load any modules. Do you have an private init.el?")))
+        (if (hash-table-p doom-modules)
+            (print! (success "Detected %d modules") (hash-table-count doom-modules))
+          (warn! "Failed to load any modules. Do you have an private init.el?"))
 
         (print! (success "Detected %d packages") (length doom-packages))
 
@@ -220,27 +210,26 @@ in."
             (error! "Couldn't find the `rg' binary; this a hard dependecy for Doom, file searches may not work"))
 
           (unless (ignore-errors (executable-find doom-fd-executable))
-            (warn! "Couldn't find the `fd' binary; project file searches will be slightly slower"))
+            (warn! "Couldn't find the `fd' binary; `SPC SPC' (m/find-file) needs it"))
 
           ;; There should only be one
           (when (and (file-equal-p doom-user-dir "~/.config/doom")
                      (file-directory-p "~/.doom.d"))
-            (print! (warn "Both %S and '~/.doom.d' exist on your system")
-                    (path doom-user-dir))
+            (warn! "Both %S and '~/.doom.d' exist on your system"
+                   (path doom-user-dir))
             (explain! "Doom will only load one of these (~/.config/doom takes precedence). Possessing\n"
                       "both is rarely intentional; you should one or the other."))
 
           (unless (string-match-p "/\\(ba\\|\\(fi\\)?z\\|m?k\\|d?a\\)?sh$" shell-file-name)
-            (print! (warn "Detected a non-POSIX compliant shell (%s)" shell-file-name))
+            (warn! "Detected a non-POSIX compliant shell (%s)" shell-file-name)
             (explain! "Non-POSIX compliant shells (particularly Fish and Nushell) can cause "
                       "unpredictable issues with any Emacs utilities that spawn child processes "
                       "from shell commands (like diff-hl TRAMP, and terminal emulators). To get "
                       "around this, configure Emacs to use a POSIX shell internally, e.g.\n\n"
                       "  ;;; add to $DOOMDIR/config.el\n"
                       "  (setq shell-file-name (executable-find \"bash\"))\n\n"
-                      "Emacs' terminal emulators can be safely configured to use your original $SHELL:\n\n"
+                      "Terminal emulators (ghostel) and `M-x shell' can be pointed at your original $SHELL instead:\n\n"
                       "  ;;; add to $DOOMDIR/config.el\n"
-                      (format "  (setq-default vterm-shell \"%s\")\n" shell-file-name)
                       (format "  (setq-default explicit-shell-file-name \"%s\")\n" shell-file-name)))
 
           ;; Check for fonts
@@ -256,11 +245,11 @@ in."
                 (cl-destructuring-bind (status . output)
                     (doom-call-process "fc-list" "" "family")
                   (if (not (zerop status))
-                      (print! (error "There was an error running `fc-list'. Is fontconfig installed correctly?"))
+                      (error! "There was an error running `fc-list'. Is fontconfig installed correctly?")
                     (insert output)
                     (if (re-search-backward nerd-icons-font-family nil t)
                         (success! "Found %s" nerd-icons-font-family)
-                      (print! (warn "Failed to locate '%s' font on your system") nerd-icons-font-family)
+                      (warn! "Failed to locate '%s' font on your system" nerd-icons-font-family)
                       (explain! "This font is required for icons in Doom Emacs. To download and install "
                                 "them, do one of the following:\n\n"
                                 "  - Execute `M-x nerd-icons-install-fonts' from within Doom Emacs.\n"
@@ -295,7 +284,6 @@ in."
                                                      (mapcar #'car doom-packages)))
                                      unless (or (doom-package-get name :disable)
                                                 (eval (doom-package-get name :ignore))
-                                                (plist-member (doom-package-get name :recipe) :local-repo)
                                                 (locate-library (symbol-name name))
                                                 (doom-package-built-in-p name)
                                                 (doom-package-installed-p name))
