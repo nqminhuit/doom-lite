@@ -434,9 +434,7 @@ See `doom-profile-dir' for possible values for PROFILE."
   (or (bound-and-true-p byte-compile-current-file)
       load-file-name
       (buffer-file-name (buffer-base-buffer))  ; for `eval'
-      ;; REVIEW: Use `macroexp-file-name' once 27 support is dropped.
-      (let ((file (car (last current-load-list))))
-        (if (stringp file) file))
+      (macroexp-file-name)
       (error "file!: cannot deduce the current file path")))
 
 (defmacro dir! (&rest segments)
