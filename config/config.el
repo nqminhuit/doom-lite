@@ -1,14 +1,17 @@
 ;;; $DOOMDIR/config.el -*- lexical-binding: t; -*-
 
-(global-ecoin-mode 1)
+(add-hook 'doom-first-buffer-hook #'global-ecoin-mode)
+
+;; The packages treat an unreadable key file as the literal key, so pass nil then.
+(defconst m-llama-key-file "~/.llama-key")
 (setq ecoin-llama-url "http://127.0.0.1:11882"
-      ecoin-llama-api-key "~/.llama-key"
+      ecoin-llama-api-key (and (file-readable-p m-llama-key-file) m-llama-key-file)
       ecoin-llama-model "Seed-Coder-8B-Base.Q4_K_M.gguf"
       ecoin-fallback-backend 'copilot)
 
 (setopt gemit-local-url "http://127.0.0.1:11881"
         gemit-backend 'auto
-        gemit-local-api-key "~/.llama-key"
+        gemit-local-api-key (and (file-readable-p m-llama-key-file) m-llama-key-file)
         gemit-local-model "gemma-4-E4B-it-Q8_0.gguf"
         gemit-model "gemini-flash-lite-latest")
 
@@ -83,9 +86,8 @@
   (setq git-commit-style-convention-checks '(non-empty-second-line))
 
   (add-hook! magit-section-mode
-    (defun doom-disable-hl-line-h ()
-      (hl-line-mode -1)
-      (setq-local doom--hl-line-mode t))))
+    (defun +minh-magit-no-hl-line-h ()
+      (hl-line-mode -1))))
 
 (with-eval-after-load 'calendar
   (defun my/calendar-copy-date ()
@@ -113,11 +115,11 @@
 
 (set-popup-rule! "\\*Async Shell Command\\*" :side 'bottom :size 0.3 :select t :quit 'current)
 
-(dolist (mode '((".dir-locals.el" . emacs-lisp-mode)
+(dolist (mode '(("/\\.dir-locals\\.el\\'" . emacs-lisp-mode)
                 ("\\.ini\\'" . conf-windows-mode)
                 ("\\.env\\'" . conf-mode)
-                ("Caddyfile" . conf-mode)
-                ("\\(Docker\\|Container\\)file" . containerfile-mode)
+                ("/Caddyfile\\'" . conf-mode)
+                ("/\\(?:Docker\\|Container\\)file\\(?:\\.[^/]*\\)?\\'" . containerfile-mode)
                 ("\\.dockerfile\\'" . containerfile-mode)
                 ("\\.proto\\'" . m-proto-mode)
                 ("\\.ps\\(?:1\\|m1\\|d1\\)\\'" . m-powershell-mode)
@@ -125,8 +127,8 @@
                 ("\\.log\\'" . prog-mode)))
   (add-to-list 'auto-mode-alist mode))
 
-(pulsar-global-mode 1)
-(editorconfig-mode 1)
+(add-hook 'doom-first-input-hook #'pulsar-global-mode)
+(add-hook 'doom-first-file-hook #'editorconfig-mode)
 
 (add-hook! (help-mode
             magit-mode

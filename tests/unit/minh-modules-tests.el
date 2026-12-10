@@ -5,6 +5,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'crm)
+(require 'outline)
 
 (load (expand-file-name "../config-dir.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 
@@ -298,5 +299,83 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
           (let ((res (m--project-file-candidates "~/p/")))
             (should (equal (mapcar #'cdr res) (list (expand-file-name "p/a.el" home))))))
       (delete-directory home t))))
+
+;;; m--drag-1-line
+
+(ert-deftest minh-drag/moves-a-line-down-past-the-next-line ()
+  (with-temp-buffer
+    (insert "a\nb\nc")
+    (goto-char (point-min))
+    (forward-line 1)
+    (m--drag-1-line 1)
+    (should (equal (buffer-string) "a\nc\nb"))
+    (should (equal (buffer-substring (line-beginning-position) (line-end-position)) "b"))))
+
+(ert-deftest minh-drag/moves-a-line-up-past-the-previous-line ()
+  (with-temp-buffer
+    (insert "a\nb\nc")
+    (goto-char (point-max))
+    (m--drag-1-line -1)
+    (should (equal (buffer-string) "a\nc\nb"))
+    (should (equal (buffer-substring (line-beginning-position) (line-end-position)) "c"))))
+
+(ert-deftest minh-drag/keeps-the-final-newline-when-dragging-down ()
+  (with-temp-buffer
+    (insert "a\nb\nc\n")
+    (goto-char (point-min))
+    (forward-line 1)
+    (m--drag-1-line 1)
+    (should (equal (buffer-string) "a\nc\nb\n"))
+    (should (equal (buffer-substring (line-beginning-position) (line-end-position)) "b"))))
+
+(ert-deftest minh-drag/keeps-the-column-when-dragging ()
+  (with-temp-buffer
+    (insert "abc\nxyz\n")
+    (goto-char (+ (point-min) 2))
+    (m--drag-1-line 1)
+    (should (equal (buffer-string) "xyz\nabc\n"))
+    (should (= (current-column) 2))))
+
+;;; m/quick-calc-region
+
+(ert-deftest minh-calc/replaces-an-existing-result-with-the-new-one ()
+  (with-temp-buffer
+    (insert "2+3 = 9")
+    (m/quick-calc-region (point-min) (point-max))
+    (should (equal (buffer-string) "2+3 = 5"))))
+
+(ert-deftest minh-calc/error-is-a-user-error-and-leaves-the-buffer-alone ()
+  (with-temp-buffer
+    (insert "2+ = 9")
+    (let ((err (should-error (m/quick-calc-region (point-min) (point-max))
+                             :type 'user-error)))
+      (should (string-prefix-p "calc: " (cadr err))))
+    (should (equal (buffer-string) "2+ = 9"))))
+
+;;; m/run-sh-paragraph
+
+(defun minh-tests--sh-paragraph-command (line)
+  "The command `m/run-sh-paragraph' compiles with point on zero-based LINE."
+  (let (command)
+    (with-temp-buffer
+      (sh-mode)
+      ;; The config enables outline-minor-mode in sh-mode; it sets the "###" outline regexp.
+      (outline-minor-mode 1)
+      (insert "### a\necho a\n### b\necho b\n")
+      (goto-char (point-min))
+      (forward-line line)
+      (cl-letf (((symbol-function 'compile) (lambda (cmd &rest _) (setq command cmd))))
+        (m/run-sh-paragraph)))
+    command))
+
+(ert-deftest minh-sh-paragraph/header-at-point-starts-its-own-block ()
+  (let ((command (minh-tests--sh-paragraph-command 2)))
+    (should (string-match-p "echo b" command))
+    (should-not (string-match-p "echo a" command))))
+
+(ert-deftest minh-sh-paragraph/body-line-runs-its-own-block ()
+  (let ((command (minh-tests--sh-paragraph-command 1)))
+    (should (string-match-p "echo a" command))
+    (should-not (string-match-p "echo b" command))))
 
 ;;; minh-modules-tests.el ends here
