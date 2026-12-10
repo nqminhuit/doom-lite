@@ -723,6 +723,15 @@ keys."
 (defun doom-packages--abbrev (commit)
   (substring commit 0 7))
 
+(defun doom-packages--active-install-p ()
+  "Non-nil if `doom-emacs-dir' is the directory a plain `emacs' loads Doom from.
+Mirrors Emacs's startup choice: ~/.emacs.d if it exists, else $XDG_CONFIG_HOME/emacs."
+  (let* ((legacy (expand-file-name "~/.emacs.d/"))
+         (xdg (expand-file-name "emacs/" (or (getenv "XDG_CONFIG_HOME") "~/.config")))
+         (active (if (file-exists-p legacy) legacy xdg)))
+    (and (file-exists-p active)
+         (file-equal-p doom-emacs-dir active))))
+
 ;;;###autoload
 (defun doom-packages-update ()
   "Bring every package's repo to its pin, cloning what is missing.
