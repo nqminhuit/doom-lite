@@ -92,3 +92,100 @@
             (should-not (string-match-p "\n\n" text))
             (should (zerop (call-process "sh" nil nil nil "-n" script)))))
       (delete-directory temporary-file-directory t))))
+
+;;; --flag=VALUE parsing, handler exit codes, and run! propagation
+
+(defcli! (clct opts) ((opt ("--opt" "NAME") "Takes one value.")
+                      (pair ("--pair" "A" "B") "Takes two values.")
+                      (flag ("--flag") "Takes none.")
+                      &multiple
+                      (rules ("-a" "--allow" "REGEXP") "Repeatable."))
+  "Options for the tests."
+  nil)
+
+(defcli! (clct fail) ()
+  "Always fails with a user error."
+  (user-error "Boom"))
+
+(defun clct--parse (&rest args)
+  (doom-cli-context-parse (cons "clct" args) (clct--context "clct")))
+
+(defun clct--option (context key)
+  (doom-cli-context-get context key))
+
+(defun clct--positionals (context)
+  (alist-get t (doom-cli-context-arguments context)))
+
+(ert-deftest cli-context/equals-value-supplies-first-argument ()
+  (let ((c (clct--parse "opts" "--opt=FOO" "rest")))
+    (should (equal (clct--option c "--opt") "FOO"))
+    (should (equal (clct--positionals c) '("rest")))))
+
+(ert-deftest cli-context/space-separated-value-is-unchanged ()
+  (let ((c (clct--parse "opts" "--opt" "FOO")))
+    (should (equal (clct--option c "--opt") "FOO"))
+    (should-not (clct--positionals c))))
+
+(ert-deftest cli-context/equals-value-with-two-arguments ()
+  (let ((c (clct--parse "opts" "--pair=A" "B" "rest")))
+    (should (equal (clct--option c "--pair") '("A" "B")))
+    (should (equal (clct--positionals c) '("rest")))))
+
+(ert-deftest cli-context/equals-values-collected-for-multiple-option ()
+  (let ((c (clct--parse "opts" "--allow=X" "--allow=Y")))
+    (should (equal (clct--option c "-a") '(("--allow" . "X") ("--allow" . "Y"))))))
+
+(ert-deftest cli-context/equals-value-on-zero-arity-flag-is-rejected ()
+  (should-error (clct--parse "opts" "--flag=x")
+                :type 'doom-cli-wrong-number-of-arguments-error))
+
+(defun clct--handle (type data)
+  (cl-letf (((symbol-function 'doom-cli-call) #'ignore))
+    (let ((inhibit-message t))
+      (doom-cli-handle-error (clct--context "clct") type data))))
+
+(ert-deftest cli-context/handler-returns-exit-code-per-error-type ()
+  (should (eql (clct--handle 'user-error '("Boom")) 1))
+  (should (eql (clct--handle 'doom-cli-wrong-number-of-arguments-error
+                             '(("clct" "opts") "--opt" ("a" "b") 1 1))
+               6))
+  (should (eql (clct--handle 'doom-cli-unrecognized-option-error '("--nope")) 6))
+  (should (eql (clct--handle 'doom-cli-invalid-option-error
+                             (list nil (car (doom-cli-options (doom-cli-get '("clct" "opts") t)))
+                                   "bad" '("must be a number")))
+               6))
+  (should (eql (clct--handle 'doom-cli-command-not-found-error '("clct" "nope")) 5))
+  (should (eql (clct--handle 'doom-cli-invalid-prefix-error '("nope")) 2))
+  (should (eql (clct--handle 'clct-unknown-error '(x)) 2)))
+
+(defun clct--run (&rest args)
+  (let ((doom-cli--context (make-doom-cli-context :prefix "@"))
+        code)
+    (cl-letf (((symbol-function 'doom-cli--exit) (lambda (c _ctx) (setq code c)))
+              ((symbol-function 'doom-cli-call) #'ignore))
+      (let ((inhibit-message t))
+        (apply #'run! "clct" args)))
+    code))
+
+(ert-deftest cli-context/run-returns-handler-exit-code ()
+  (should (eql (clct--run "fail") 1))
+  (should (eql (clct--run "opts" "--nope") 6)))
+
+(ert-deftest cli-context/pager-passes-exit-code-without-spawning-pager ()
+  (let ((doom-cli-pager "")
+        (doom-cli-pager-exit-code 1)
+        code)
+    (cl-letf (((symbol-function 'doom-cli--exit) (lambda (c _ctx) (setq code c))))
+      (doom-cli--exit-pager nil (clct--context "doom")))
+    (should (eql code 1))))
+
+(ert-deftest cli-context/pager-maybe-passes-exit-code-for-short-output ()
+  (let ((doom-cli-pager-exit-code 1)
+        (c (clct--context "doom"))
+        code)
+    (setf (doom-cli-context-stdout c) (generate-new-buffer " *clct*"))
+    (unwind-protect
+        (cl-letf (((symbol-function 'doom-cli--exit) (lambda (x _ctx) (setq code x))))
+          (doom-cli--exit-pager-maybe nil c))
+      (kill-buffer (doom-cli-context-stdout c)))
+    (should (eql code 1))))
