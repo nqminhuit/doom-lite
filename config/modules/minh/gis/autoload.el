@@ -5,6 +5,7 @@
 ;; `string-trim' and friends were already being used on the assumption that
 ;; something else had pulled these in.
 (require 'subr-x)
+(require 'transient)
 (require 'vtable)
 
 ;; Defined in config.el, which Doom loads eagerly, and filled in by the
@@ -872,13 +873,14 @@ the module at point."
 ;;;###autoload
 (defun gis/delete-branch()
   (interactive)
-  (require 'consult)
   (let* ((completion-ignore-case t)
          (default-directory (gis--get-gis-marker))
          (branches (gis--branches))
-         (branchName (consult--read branches :prompt "Branch to delete: ")))
+         (branch (completing-read "Branch to delete: " branches nil t)))
+    (unless (yes-or-no-p (format "Delete branch %s in all modules? " branch))
+      (user-error "Aborted"))
     (gis--call-gis-shell (format "yes | %s rm %s" gis-program
-                                 (shell-quote-argument branchName))
+                                 (shell-quote-argument branch))
                          "deleting branch")))
 
 ;;;###autoload
@@ -927,7 +929,7 @@ The status document already carries it, so this no longer has to ask git."
 
 ;;;###autoload
 (defun gis/prune-local-merged-branch()
-  "Run `git remote prune origin' on each submodule"
+  "Delete, in every module, local branches already merged into the chosen base branch."
   (interactive)
   (require 'consult)
   (let* ((completion-ignore-case t)
@@ -968,7 +970,9 @@ The status document already carries it, so this no longer has to ask git."
                                         (if dir
                                             (upcase (car (file-name-split dir)))
                                           "/"))))
+                                  :require-match t
                                   :prompt "Find (modified vc) file: ")))
+    (unless selected (user-error "No file selected"))
     (gis--call-outside-panel (lambda () (find-file selected))))
   (setq this-command 'find-file))
 

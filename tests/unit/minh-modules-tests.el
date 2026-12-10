@@ -5,7 +5,6 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'crm)
-(require 'transient)
 
 (load (expand-file-name "../config-dir.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 
@@ -188,6 +187,71 @@
               (should (= (length (window-list)) 2))
               (should (eq (window-buffer code) magit)))
           (kill-buffer magit))))))
+
+;;; gis/delete-branch and gis/find-modified-files
+
+(ert-deftest minh-gis/autoload-loads-in-fresh-emacs ()
+  (let ((buf (generate-new-buffer " *minh-gis-fresh*")))
+    (unwind-protect
+        (let ((status (call-process (expand-file-name invocation-name invocation-directory)
+                                    nil buf nil "--batch" "-Q" "--eval"
+                                    (format "(load %S nil t)"
+                                            (expand-file-name "gis/autoload.el" minh-tests--modules)))))
+          (unless (eql status 0)
+            (ert-fail (format "exit %s:\n%s" status (with-current-buffer buf (buffer-string))))))
+      (kill-buffer buf))))
+
+(defmacro minh-tests--with-delete-branch (confirm calls completion-args &rest body)
+  "Run BODY with `gis/delete-branch' stubbed, answering CONFIRM at the yes/no prompt.
+CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-read' args."
+  (declare (indent 3))
+  `(let ((,calls nil) (,completion-args nil))
+     (cl-letf (((symbol-function 'gis--get-gis-marker) (lambda () temporary-file-directory))
+               ((symbol-function 'gis--branches) (lambda () '("main" "feat")))
+               ((symbol-function 'completing-read)
+                (lambda (&rest prompt-args) (setq ,completion-args prompt-args) "feat"))
+               ((symbol-function 'yes-or-no-p) (lambda (_prompt) ,confirm))
+               ((symbol-function 'gis--call-gis-shell)
+                (lambda (&rest shell-args) (push shell-args ,calls))))
+       ,@body)))
+
+(ert-deftest minh-gis/delete-branch-declined-does-nothing ()
+  (minh-tests--with-delete-branch nil calls _args
+    (should (equal (condition-case err (progn (gis/delete-branch) nil)
+                     (user-error (cadr err)))
+                   "Aborted"))
+    (should-not calls)))
+
+(ert-deftest minh-gis/delete-branch-confirmed-runs-rm ()
+  (minh-tests--with-delete-branch t calls _args
+    (gis/delete-branch)
+    (should (= (length calls) 1))
+    (let ((call (car calls)))
+      (should (string-match-p " rm " (nth 0 call)))
+      (should (string-match-p "feat" (nth 0 call)))
+      (should (equal (nth 1 call) "deleting branch")))))
+
+(ert-deftest minh-gis/delete-branch-requires-match ()
+  (minh-tests--with-delete-branch t _calls args
+    (gis/delete-branch)
+    (should (nth 3 args))))
+
+;; The function requires `consult', which is not on the -Q load-path.
+(unless (locate-library "consult") (provide 'consult))
+
+(ert-deftest minh-gis/find-modified-files-nil-selection-errors ()
+  (let (read-args found)
+    (cl-letf (((symbol-function 'gis--get-gis-marker) (lambda () temporary-file-directory))
+              ((symbol-function 'process-lines) (lambda (&rest _) '("a.el")))
+              ((symbol-function 'consult--read)
+               (lambda (&rest args) (setq read-args args) nil))
+              ((symbol-function 'find-file) (lambda (&rest _) (setq found t)))
+              ((symbol-function 'gis--call-outside-panel) (lambda (fn) (funcall fn))))
+      (should (equal (condition-case err (progn (gis/find-modified-files) nil)
+                       (user-error (cadr err)))
+                     "No file selected"))
+      (should-not found)
+      (should (eq (cadr (memq :require-match read-args)) t)))))
 
 ;;; m--fd-args
 
