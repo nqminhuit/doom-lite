@@ -28,18 +28,7 @@ jobs:
       - name: Install Evil at the pinned commits
         # keybinds and comment tests need Evil. Pins come from packages.el so
         # CI tests the same commits users get; no compile, load-path is enough.
-        run: |
-          build=.local/packages/build-31.1
-          for pkg in evil goto-chg; do
-            block=$(grep -h -A3 "^(package! $pkg\$" modules/editor/evil/packages.el)
-            repo=$(sed -n 's/.*:repo "\([^"]*\)".*/\1/p' <<<"$block" | head -n1)
-            sha=$(sed -n 's/.*:pin "\([0-9a-f]*\)".*/\1/p' <<<"$block" | head -n1)
-            test -n "$repo" && test -n "$sha"
-            mkdir -p "$build/$pkg"
-            git -C "$build/$pkg" init -q
-            git -C "$build/$pkg" fetch -q --depth 1 "https://github.com/$repo" "$sha"
-            git -C "$build/$pkg" checkout -q FETCH_HEAD
-          done
+        run: tests/ci-install-pinned.sh .local/packages/build-31.1 evil goto-chg
 
       - name: Report environment
         run: |
@@ -82,18 +71,7 @@ jobs:
 
       - name: Install Evil at the pinned commits
         # Same as the test job: keybinds and comment tests need Evil.
-        run: |
-          build=.local/packages/build-31.1
-          for pkg in evil goto-chg; do
-            block=$(grep -h -A3 "^(package! $pkg\$" modules/editor/evil/packages.el)
-            repo=$(sed -n 's/.*:repo "\([^"]*\)".*/\1/p' <<<"$block" | head -n1)
-            sha=$(sed -n 's/.*:pin "\([0-9a-f]*\)".*/\1/p' <<<"$block" | head -n1)
-            test -n "$repo" && test -n "$sha"
-            mkdir -p "$build/$pkg"
-            git -C "$build/$pkg" init -q
-            git -C "$build/$pkg" fetch -q --depth 1 "https://github.com/$repo" "$sha"
-            git -C "$build/$pkg" checkout -q FETCH_HEAD
-          done
+        run: tests/ci-install-pinned.sh .local/packages/build-31.1 evil goto-chg
 
       - name: Install undercover and its dependencies
         # Pinned by SHA like Evil: undercover 0.8.1, dash 2.20.0, shut-up 0.3.3.
