@@ -65,6 +65,7 @@ file.")
           (form))))
 
 (defun doom-loaddefs--scan-autodefs (file buffer module &optional module-enabled-p)
+  (require 'loaddefs-gen)
   (with-temp-buffer
     (insert-file-contents file)
     (while (re-search-forward "^;;;###autodef *\\([^\n]+\\)?\n" nil t)
@@ -78,7 +79,8 @@ file.")
               ((memq definer '(defun defmacro cl-defun cl-defmacro))
                (print
                 (if module-enabled-p
-                    (make-autoload form (abbreviate-file-name file))
+                    (loaddefs-generate--make-autoload
+                     form (abbreviate-file-name file))
                   (seq-let (_ _ arglist &rest body) form
                     (if altform
                         (read altform)
@@ -113,37 +115,34 @@ file.")
               (module-enabled-p (print form)))))))
 
 (defun doom-loaddefs--scan-file (file)
-  ;; FIXME: Conditionally use `loaddefs' in Emacs 30+
-  (quiet! (require 'autoload))  ; silence deprecation notice
-  (dlet (;; Prevent `autoload-find-file' from firing file hooks, e.g. adding
-         ;; to recentf.
-         find-file-hook
-         write-file-functions
-         ;; Prevent a possible source of crashes when there's a syntax error in
-         ;; the autoloads file.
+  (require 'loaddefs-gen)
+  (dlet (;; Don't crash on syntax errors in the scanned file.
          debug-on-error
-         ;; Non-nil interferes with autoload generation in Emacs < 29.
-         (left-margin 0)
-         ;; The following bindings are in `package-generate-autoloads'.
-         ;; Presumably for a good reason, so I just copied them.
-         (backup-inhibited t)
-         (version-control 'never)
-         case-fold-search    ; reduce magic
-         autoload-timestamps ; reduce noise in generated files
+         ;; Prefix registrations are stripped by `doom-loaddefs--clean' anyway.
          autoload-compute-prefixes
-         (generated-autoload-load-name
-          (abbreviate-file-name (file-name-sans-extension file))))
-    (let* ((module? (and (doom-config-locate 'modules file) t))
+         (print-length nil)
+         (print-level nil))
+    (let* ((load-name (abbreviate-file-name (file-name-sans-extension file)))
+           (module? (and (doom-config-locate 'modules file) t))
            (module (and module? (doom-module-from-path file)))
            (enabled? (and module? (doom-module-active-p (car module) (cdr module))))
            (skip? (or (and module?
                            (not enabled?))
                       (not (doom-file-cookie-p file "if" t))))
-           ;; So `autoload-generate-file-autoloads' knows where to write it
            (target-buffer (current-buffer)))
       (save-excursion
         (unless skip?
-          (quiet! (autoload-generate-file-autoloads file target-buffer)))
+          ;; Pin the load name to the abbreviated absolute path (instead of one
+          ;; relative to the outfile) so autoloads resolve without load-path.
+          (cl-letf (((symbol-function 'loaddefs-generate--file-load-name)
+                     (lambda (&rest _) load-name)))
+            (dolist (def (reverse (loaddefs-generate--parse-file file file)))
+              (dolist (form (nthcdr 2 def))
+                (with-current-buffer target-buffer
+                  (if (stringp form)
+                      (insert form)
+                    (prin1 form target-buffer))
+                  (insert "\n"))))))
         (when module?
           (doom-loaddefs--scan-autodefs file target-buffer module (not skip?)))))))
 
