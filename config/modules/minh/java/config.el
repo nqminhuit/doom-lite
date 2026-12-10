@@ -52,7 +52,7 @@
 
 (with-eval-after-load 'eglot
   ;; ref: https://github.com/zsxh/emacs.d/blob/master/lisp/init-lang-java.el
-  (defun jdtls-command-contact (&optional interactive project)
+  (defun +java-jdtls-command-contact (&optional interactive project)
     (let* ((jdtls-cache-dir (file-name-concat user-emacs-directory "lsp-cache"))
            ;; The full root, not its basename: two checkouts named alike must not share a workspace.
            (project-dir (directory-file-name (expand-file-name (project-root (or project (+java--project))))))
@@ -66,11 +66,11 @@
            (contact (append '("jdtls") jvm-args `("-data" ,data-dir))))
       contact))
 
-  (push '((java-mode java-ts-mode) . jdtls-command-contact) eglot-server-programs)
+  (push '((java-mode java-ts-mode) . +java-jdtls-command-contact) eglot-server-programs)
 
   ;; ----------------------- Intialization/Configurations -----------------------
-  ;; (jsonrpc--json-encode (jdtls-initialization-options))
-  (defun jdtls-initialization-options ()
+  ;; (jsonrpc--json-encode (+java-jdtls-initialization-options))
+  (defun +java-jdtls-initialization-options ()
     `(:settings (:java (:autobuild (:enabled t)
                                    :import (:generatesMetadataFilesAtProjectRoot t)
                                    :format ,(+java--format-options)
@@ -87,10 +87,10 @@
                 :bundles ,(if (file-exists-p +java/debug-plugin-jar) (vector +java/debug-plugin-jar) [])))
 
   (cl-defmethod eglot-initialization-options (server &context (major-mode java-mode))
-    (jdtls-initialization-options))
+    (+java-jdtls-initialization-options))
 
   (cl-defmethod eglot-initialization-options (server &context (major-mode java-ts-mode))
-    (jdtls-initialization-options))
+    (+java-jdtls-initialization-options))
 
   ;; ----------------------- Support URI jdt:// protocol -----------------------
   (defun +java/eglot-find-jdt-server ()

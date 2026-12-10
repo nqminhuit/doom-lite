@@ -18,6 +18,10 @@
                         `(space :align-to (- center ,(/ (string-width line) 2))))
             line "\n")))
 
+(defun m--startup-glyph (emoji fallback)
+  "`m--glyph' when utils is loaded; this file also loads standalone under `emacs -Q'."
+  (if (fboundp 'm--glyph) (m--glyph emoji fallback) emoji))
+
 (defun m--package-count ()
   "Number of load-path entries added since startup (Doom's own formula)."
   (max 0 (- (length load-path) (length (get 'load-path 'initial-value)))))
@@ -35,7 +39,7 @@
   (require 'time-date)
   (insert "\n")
   (m--insert-centered
-   (propertize (format-time-string "🕒 %H:%M") 'face 'font-lock-keyword-face))
+   (propertize (format-time-string (concat (m--startup-glyph "🕒 " "") "%H:%M")) 'face 'font-lock-keyword-face))
   (insert "\n")
   (let* ((time (decode-time (current-time)))
          (today-day (nth 3 time))
@@ -50,7 +54,7 @@
          (col 0)
          (day 1))
     (m--insert-centered
-     (propertize (format "🗓️ %s %d" (format-time-string "%B" month-start) year)
+     (propertize (format "%s%s %d" (m--startup-glyph "🗓 " "") (format-time-string "%B" month-start) year)
                  'face 'font-lock-constant-face))
     (insert "\n")
     (m--insert-centered "Su  Mo  Tu  We  Th  Fr  Sa")

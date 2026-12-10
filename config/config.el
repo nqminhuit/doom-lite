@@ -54,10 +54,8 @@
 (with-eval-after-load 'sh-script (add-hook 'sh-mode-hook #'outline-minor-mode))
 
 (with-eval-after-load 'eshell
-  ;; NOTE no `capf-autosuggest-mode' hook here: the package is not installed
-  ;; (see packages.el), and a hook entry for a void function makes
-  ;; `run-mode-hooks' signal, which aborts `eshell-mode' half-initialised and
-  ;; skips every hook registered after it.
+  ;; No `capf-autosuggest-mode' hook: the package is not installed, and a hook on a void
+  ;; function aborts `eshell-mode' init.
   (setq
    eshell-hist-ignoredups t
    eshell-history-size 5000
@@ -65,17 +63,8 @@
    eshell-scroll-to-bottom-on-input t))
 
 (with-eval-after-load 'flymake
-  ;; Diagnostics are already counted on the modeline (see modules/minh/modeline),
-  ;; so no fringe, margin or inline indicator is wanted.  Setting
-  ;; `flymake-indicator-type' and the two *-indicator-position options to nil is
-  ;; not enough: since flymake 1.4.1 `flymake--highlight-line' always sets the
-  ;; overlay's `before-string' to (propertize "!" 'display SPEC), and SPEC is nil
-  ;; exactly when those options are nil -- so the bare "!" gets drawn inline in
-  ;; the buffer text.  `flymake-overlay-control' is applied to the overlay before
-  ;; flymake's own default and an explicit nil survives, so this suppresses the
-  ;; indicator outright.  Resolved through `flymake-category', this also covers
-  ;; the keyword types `:error'/`:warning'/`:note' used by the built-in backends.
-  ;; Eglot needs the same treatment on its own types -- see modules/minh/eglot.
+  ;; The modeline already counts diagnostics, so suppress flymake's inline "!" indicator
+  ;; (an explicit nil in `flymake-overlay-control' survives; eglot types: modules/minh/eglot).
   (dolist (category '(flymake-error flymake-warning flymake-note))
     (setf (alist-get 'before-string (get category 'flymake-overlay-control)) nil))
   ;; Keeps `flymake--resize-margins' from ever touching the margins.

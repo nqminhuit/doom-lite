@@ -8,9 +8,7 @@ Customize this to point to a project-specific ignore file if needed."
 
 (defun m--fd-args ()
   "Return the `fd' argument list used by `m/find-file'.
-Built on demand rather than as a `defconst': the old constant baked in
-`m-fd-ignore-file' at load time, so customising the defcustom it reads
-had no effect."
+Built on demand so customising `m-fd-ignore-file' takes effect."
   (let ((ignore-file (expand-file-name m-fd-ignore-file)))
     (append (list "-HI" "-c" "never" "--type" "f")
             (if (file-readable-p ignore-file)
@@ -21,11 +19,8 @@ had no effect."
 
 (defun m--call (program &rest args)
   "Run PROGRAM with ARGS and return its stdout as a string.
-Deliberately not `shell-command-to-string': that spawns `shell-file-name'
--c, and a `~/.zshenv' that sources nvm/sdkman costs ~400ms per spawn --
-measured 421ms for the `fd' call below, of which fd itself was 5ms.
-Stderr stays out of the result -- fd reports a bad ignore file on stderr
-and still exits 0 -- so it is shown as a message; a non-zero exit signals."
+Avoids `shell-command-to-string' (a slow shell startup per spawn).
+Stderr is shown as a message, not returned; a non-zero exit signals."
   (let ((stderr-file (make-temp-file "m-call")))
     (unwind-protect
         (with-temp-buffer
@@ -41,6 +36,21 @@ and still exits 0 -- so it is shown as a message; a non-zero exit signals."
       (delete-file stderr-file))))
 
 (defconst my-tmp-dir "/tmp/minh/")
+
+(defvar m--glyph-cache (make-hash-table :test #'equal)
+  "Whether a glyph is displayable, keyed on [TERMINAL GRAPHIC-P CODING CHAR].")
+
+;;;###autoload
+(defun m--glyph (emoji fallback)
+  "Return EMOJI if its first character can be drawn on the selected frame, else FALLBACK.
+Cached per terminal, since the mode line calls this on every redisplay."
+  (let ((key (vector (frame-terminal) (display-graphic-p) (terminal-coding-system)
+                  (string-to-char emoji))))
+    (when (eq (gethash key m--glyph-cache 'unset) 'unset)
+      (puthash key (and (char-displayable-p (aref key 3)) t) m--glyph-cache))
+    (if (gethash key m--glyph-cache)
+        emoji
+      fallback)))
 
 (defun m--get-parent-dir-only (mdir)
   (file-name-nondirectory (directory-file-name (file-name-directory mdir))))

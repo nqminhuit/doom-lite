@@ -17,14 +17,4 @@
 ;; keybindings module fills this map in and is loaded right after this one.
 (defvar gis-status-vtable-map (make-sparse-keymap)
   "Bindings for the rows of the gis status table.
-
-vtable installs this map -- with `vtable-map' as its parent, which it sets
-itself, so do not give it one -- as a `keymap' TEXT PROPERTY on every row.
-A property keymap is consulted before the evil emulation maps and before
-the major mode map, which has two consequences: whatever `vtable-map'
-binds (`g', `S', `{', `}') has to be rebound here to survive on a row, and
-the bindings here must be stateless, since evil's `:n' auxiliary keymaps
-inside a property map are not reliably picked up.
-
-The column header line carries vtable's own map instead of this one, so
-`gis-status-mode-map' still needs the keys that must work everywhere.")
+Installed as a text property on each row, so it overrides the evil and mode maps; keep bindings stateless.")

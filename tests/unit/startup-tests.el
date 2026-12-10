@@ -155,4 +155,42 @@
   (st--calendar-layout-check (encode-time (list 0 0 12 10 2 2024))
                              "February 2024" 4 "29"))
 
+;;; glyph fallbacks
+
+(defconst st--clock-glyph (string #x1F552))
+(defconst st--calendar-glyph (string #x1F5D3))
+(defconst st--vs16 (string #xFE0F))
+
+(ert-deftest dashboard/glyph-fallbacks ()
+  (unless (fboundp 'm--glyph)
+    (load (expand-file-name "modules/minh/utils/autoload.el" (tcd-config-dir)) nil t))
+  (let ((m--glyph-cache (make-hash-table :test #'equal)))
+    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) nil)))
+      (let ((text (st--calendar-text (encode-time (list 0 0 12 15 3 2026)))))
+        (should-not (string-search st--clock-glyph text))
+        (should-not (string-search st--calendar-glyph text))
+        (should-not (string-search st--vs16 text))
+        (should (string-search "March" text))
+        (should (string-search "2026" text))))))
+
+(ert-deftest dashboard/glyph-emoji-without-utils ()
+  ;; Loaded alone, `m--glyph' is unbound and the emoji are kept.
+  (let* ((home (file-name-as-directory (make-temp-file "st-home" t)))
+         (file (expand-file-name "modules/minh/dashboard/config.el" (tcd-config-dir)))
+         (form (concat "(progn (load " (prin1-to-string file) " nil t)"
+                       " (with-temp-buffer (m--startup-calendar)"
+                       " (let ((s (buffer-string)))"
+                       " (princ (format \"CLOCK=%s HEADING=%s FE0F=%s\""
+                       " (and (string-search (string #x1F552) s) t)"
+                       " (and (string-search (string #x1F5D3) s) t)"
+                       " (and (string-search (string #xFE0F) s) t))))))"))
+         (default-directory home)
+         (process-environment (cons (concat "HOME=" home) process-environment)))
+    (unwind-protect
+        (with-temp-buffer
+          (should (eql 0 (call-process (expand-file-name invocation-name invocation-directory)
+                                       nil t nil "-Q" "--batch" "--eval" form)))
+          (should (string-match-p "CLOCK=t HEADING=t FE0F=nil" (buffer-string))))
+      (delete-directory home t))))
+
 ;;; startup-tests.el ends here
