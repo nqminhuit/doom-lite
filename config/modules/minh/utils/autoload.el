@@ -129,7 +129,7 @@ a message with the copied command."
     (insert uuid)))
 
 ;;;###autoload
-(defun m--truncate-my-project-path ()
+(defun m-truncate-my-project-path ()
   "Return the truncated project root based on known markers.
 Searches for `go.mod`, `pom.xml`, or `.git` upward from `default-directory`.
 Falls back to `buffer-name` if nothing is found."
@@ -159,7 +159,7 @@ so callers can hoist it out of a loop over thousands of candidates."
     (if (>= win-width 200) (/ win-width 2) win-width)))
 
 ;;;###autoload
-(defun mm--get-file-names (lst proj)
+(defun m-get-file-names (lst proj)
   "Build an alist of (DISPLAY . PATH) from the file paths in LST.
 DISPLAY is the base name with the directory -- relative to PROJ --
 right-aligned in a shadowed column.
@@ -189,8 +189,10 @@ Paths that do not live under PROJ fall back to `file-relative-name'."
                     i)
               cand)))))
 
+(define-obsolete-function-alias 'mm--get-file-names #'m-get-file-names "2026-12")
+
 (defun m--project-file-candidates (root)
-  "Run `fd' in ROOT and return the `mm--get-file-names' alist.
+  "Run `fd' in ROOT and return the `m-get-file-names' alist.
 ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs without a shell."
   (let* ((root (file-name-as-directory (expand-file-name root)))
          (files (split-string
@@ -199,7 +201,7 @@ ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs with
     ;; alist: (("display" . "realpath") ...).  `assoc' on it is O(n) but runs
     ;; once per invocation -- a hash table costs more to build (4.7ms at 20k
     ;; candidates) than the single lookup it saves.
-    (mm--get-file-names files root)))
+    (m-get-file-names files root)))
 
 ;;;###autoload
 (defun m/find-file ()
@@ -281,14 +283,14 @@ Preserve visual column even with tabs or shorter lines."
       (move-to-column col t))))  ; ← t pads with spaces if needed
 
 ;;;###autoload
-(defun m--drag-line (n)
+(defun m-drag-line (n)
   "Drag the current line up or down by N lines."
   (if mark-active
       nil
     (m--drag-1-line n)))
 
 ;;;###autoload
-(defun m--open-lines (n)
+(defun m-open-lines (n)
   "Like `open-line' but does not enforce pointer position.
 If N is negative, insert N lines above."
   (when (not (= n 0))
@@ -301,6 +303,15 @@ If N is negative, insert N lines above."
           (beginning-of-line)
           (forward-char -1)
           (insert (if use-hard-newlines hard-newline "\n")))))))
+
+(define-obsolete-function-alias 'm--drag-line #'m-drag-line "2026-12")
+(define-obsolete-function-alias 'm--open-lines #'m-open-lines "2026-12")
+
+;;;###autoload
+(defun m-mark-real-buffer-h ()
+  "Make this buffer count as real for `doom-real-buffer-p', despite a `*'-prefixed name.
+Meant for mode hooks, so `next-buffer'/`previous-buffer' do not skip it."
+  (setq-local doom-real-buffer-p t))
 
 ;;;###autoload
 (defun m/run-sh-paragraph ()
