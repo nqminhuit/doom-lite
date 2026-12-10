@@ -232,6 +232,9 @@ Returns (STATUS . OUTPUT)."
 (defconst doom-packages--pool-jobs 8
   "How many child processes `doom-packages--run-pool' runs at once by default.")
 
+(defconst doom-packages--pool-grace 0.5
+  "Seconds the pool waits with no live process before deciding a job was lost.")
+
 (defvar doom-packages--pool-procs nil
   "Processes started under `doom-packages--run-pool', killed if the pool is aborted.")
 
@@ -260,6 +263,7 @@ re-signaled."
          (doom-packages--pool-procs nil)
          (running 0)
          (ok nil)
+         (idle-since nil)
          completed held)
     (unwind-protect
         (progn
@@ -291,7 +295,16 @@ re-signaled."
                                          held err pending nil)))
                           t)))
             (cond (completed)
-                  ((> running 0) (accept-process-output nil 0.05))
+                  ((> running 0)
+                   (accept-process-output nil 0.05)
+                   ;; No live process and nothing completed: a callback died in a sentinel.
+                   (if (or completed (cl-some #'process-live-p doom-packages--pool-procs))
+                       (setq idle-since nil)
+                     (setq idle-since (or idle-since (float-time)))
+                     (when (> (- (float-time) idle-since) doom-packages--pool-grace)
+                       (setq held (list 'error "Package job pool lost a job (a callback failed)")
+                             pending nil
+                             running 0))))
                   (pending (setq held (list 'error "Package job pool is stuck: unmet dependencies")
                                  pending nil))))
           (when held (signal (car held) (cdr held)))
@@ -343,14 +356,19 @@ cloned or nil if unchanged, or with (error ERR . LAST-FAILURE)."
            ;; Never leave a half-made clone behind; later syncs would trust it.
            (unless head (ignore-errors (delete-directory dir t)))
            (funcall finish (cons 'error (cons err output))))
+         ;; Sentinels swallow errors, which would leave the pool waiting forever: route them to FAIL.
+         (guarded (fn)
+           (lambda (result)
+             (condition-case err (funcall fn result) (error (fail err)))))
          (git! (args next)
            (doom-packages--git-async
             dir args
-            (lambda (result)
-              (if (zerop (car result))
-                  (funcall next)
-                (fail (doom-packages--error-data package "git %s failed" (car args))
-                      (format "$ git %s\n%s" (string-join args " ") (cdr result)))))))
+            (guarded
+             (lambda (result)
+               (if (zerop (car result))
+                   (funcall next)
+                 (fail (doom-packages--error-data package "git %s failed" (car args))
+                       (format "$ git %s\n%s" (string-join args " ") (cdr result))))))))
          (verify ()
            (let ((actual (doom-packages--head dir)))
              (if (equal actual pin)
@@ -365,12 +383,14 @@ cloned or nil if unchanged, or with (error ERR . LAST-FAILURE)."
          (shallow ()
            (doom-packages--git-async
             dir (list "fetch" doom-packages--quiet "--depth" "1" "--no-tags" doom-packages--remote pin)
-            (lambda (fetched)
-              (if (not (zerop (car fetched)))
-                  (full-fetch)
-                (doom-packages--git-async
-                 dir (list "checkout" doom-packages--quiet "--detach" "FETCH_HEAD")
-                 (lambda (checked) (if (zerop (car checked)) (verify) (full-fetch)))))))))
+            (guarded
+             (lambda (fetched)
+               (if (not (zerop (car fetched)))
+                   (full-fetch)
+                 (doom-packages--git-async
+                  dir (list "checkout" doom-packages--quiet "--detach" "FETCH_HEAD")
+                  (guarded
+                   (lambda (checked) (if (zerop (car checked)) (verify) (full-fetch)))))))))))
       (if (equal head pin)
           (ok nil)
         (condition-case err
@@ -955,6 +975,7 @@ failed to byte-compile."
          (seq-filter (lambda (info) (memq (car info) todo)) plan)
          (lambda (info finish)
            (let ((package (car info)))
+             (print! (start "Building %s...") package)
              (doom-packages--build-start
               package (plist-get (cdr info) :files)
               (mapcar #'doom-packages--build-dir
@@ -969,6 +990,7 @@ failed to byte-compile."
          :on-done (lambda (info done)
                     (let ((result (doom-packages--build-finish (car info) (car done) (cdr done))))
                       (push (cons (car info) result) outcomes)
+                      (doom-packages--report-build (car info) result)
                       (setq pending (delq (car info) pending))
                       result)))
       ;; Runs after an error too: record the packages that did finish.
@@ -981,9 +1003,6 @@ failed to byte-compile."
             (push (doom-packages--state-entry package) new-state))))
       (setq doom-packages--last-build-order (nreverse doom-packages--last-build-order))
       (doom-packages--write-state new-state))
-    (dolist (package todo)
-      (print! (start "Building %s...") package)
-      (doom-packages--report-build package (cdr (assq package outcomes))))
     (if todo
         (print! (success "Built %d package(s)") (length todo))
       (print! (item "No packages need attention")))
