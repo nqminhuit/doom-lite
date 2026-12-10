@@ -1,0 +1,334 @@
+;;; minh/gis/autoload/render.el -*- lexical-binding: t; -*-
+
+(require 'ansi-color)
+(require 'vtable)
+(require 'gis-run (expand-file-name "run" (file-name-directory (macroexp-file-name))))
+
+;; Defined in config.el, which Doom loads eagerly, and filled in by the
+;; keybindings module.
+(defvar gis-status-vtable-map)
+
+(defface gis-root-module '((t :inherit bold))
+  "Face for the name of the root module."
+  :group 'gis)
+(defface gis-default-branch '((t :inherit error))
+  "Face for a branch listed in `gis-default-branches'."
+  :group 'gis)
+(defface gis-feature-branch '((t :inherit warning))
+  "Face for a branch matching `gis-feature-branch-prefixes'."
+  :group 'gis)
+(defface gis-other-branch '((t :inherit success))
+  "Face for any other branch."
+  :group 'gis)
+(defface gis-detached '((t :inherit warning))
+  "Face for a module whose HEAD is detached."
+  :group 'gis)
+(defface gis-ahead '((t :inherit success))
+  "Face for the number of commits a module is ahead of its upstream."
+  :group 'gis)
+(defface gis-behind '((t :inherit error))
+  "Face for the number of commits a module is behind its upstream."
+  :group 'gis)
+(defface gis-staged '((t :inherit success))
+  "Face for the count of staged files."
+  :group 'gis)
+(defface gis-unstaged '((t :inherit error))
+  "Face for the count of unstaged files."
+  :group 'gis)
+(defface gis-dim '((t :inherit shadow))
+  "Face for what needs no attention: nothing tracked, nothing to commit."
+  :group 'gis)
+(defface gis-progress-running '((t :inherit warning))
+  "Face for a module a gis command is working on."
+  :group 'gis)
+(defface gis-progress-done '((t :inherit success))
+  "Face for a module a gis command has finished with."
+  :group 'gis)
+(defface gis-progress-failed '((t :inherit error))
+  "Face for a module a gis command failed on."
+  :group 'gis)
+(defface gis-table '((t :inherit default))
+  "Face for the status table.
+Overrides vtable's own default face, which inherits `variable-pitch'."
+  :group 'gis)
+
+;;; Reading the status document
+
+(defun gis--parse-status (stdout)
+  "Parse STDOUT as a gis status document, or return nil if it is not one.
+`:false-object' matters as much as `:null-object' here: json.el's default
+`:false' is truthy in elisp, which would make every module look detached
+and every upstream gone."
+  (condition-case nil
+      (json-parse-string stdout
+                         :object-type 'plist
+                         :array-type 'list
+                         :null-object nil
+                         :false-object nil)
+    (error nil)))
+
+(defun gis--module-directories ()
+  "Map each module's directory name to its path relative to the root.
+The document names a module by its directory's basename -- gis builds it
+from `path.getFileName()' -- so a nested submodule such as `libs/common'
+arrives as `common' and only the marker file can resolve it back."
+  (let (map)
+    (dolist (path (gis--parse-modules) (nreverse map))
+      (push (cons (file-name-nondirectory (directory-file-name path)) path) map))))
+
+(defun gis--progress-state (module snapshot)
+  "MODULE's state in SNAPSHOT.
+`:dir' is tried first because gis keys a snapshot by basename but falls
+back to the root-relative path -- what `:dir' holds -- when two modules
+share one."
+  (let ((dir (plist-get module :dir)))
+    (cdr (or (and dir (assoc dir snapshot))
+             (assoc (plist-get module :module) snapshot)
+             (and dir (assoc (expand-file-name dir gis--root) snapshot))))))
+
+(defun gis--modules (data)
+  "Modules of DATA, each carrying the `:dir' its name resolves to.
+`:progress' is seeded from the last command's snapshot, which outlives it."
+  (let ((dirs (gis--module-directories)))
+    (mapcar (lambda (module)
+              (let ((m (plist-put module :dir
+                                  (if (plist-get module :root)
+                                      "."
+                                    (or (cdr (assoc (plist-get module :module) dirs))
+                                        (plist-get module :module))))))
+                (plist-put m :progress (gis--progress-state m gis--progress))))
+            (plist-get data :modules))))
+
+;;; Cells
+
+(defconst gis--unmodified '(" " "" "?")
+  "Status values that are not a modification.
+gis reports the empty string for a status line shorter than two
+characters, so testing for a space alone is not enough.")
+
+(defun gis--branch-face (name)
+  "Face for the branch NAME, by the same rule the CLI colors it with."
+  (cond ((member name (gis--config "default_branches" gis-default-branches))
+         'gis-default-branch)
+        ((seq-some (lambda (prefix) (string-prefix-p prefix name))
+                   (gis--config "feature_branch_prefixes" gis-feature-branch-prefixes))
+         'gis-feature-branch)
+        (t 'gis-other-branch)))
+
+(defconst gis--progress-markers
+  '(("pending"     "·" gis-dim)
+    ("in-progress" "▸" gis-progress-running)
+    ("done"        "✓" gis-progress-done)
+    ("failed"      "✗" gis-progress-failed))
+  "Marker and face for each state gis reports through `--progress'.")
+
+(defun gis--cell-progress (module _table)
+  "MODULE's state under the running gis command, a space when there is none.
+Sorting this column groups the failures: space < · < ▸ < ✓ < ✗."
+  (if-let* ((marker (assoc (plist-get module :progress) gis--progress-markers)))
+      (propertize (nth 1 marker) 'face (nth 2 marker))
+    " "))
+
+(defun gis--progress-width ()
+  "Width of the marker column, in the character widths vtable's `:width' counts.
+It has to be stated rather than measured by vtable: vtable sizes a column
+from the values present when the table is inserted and truncates anything
+wider afterwards, and at insert time every row holds a space -- so a
+marker taken from a fallback font would be clipped."
+  (let ((unit (string-pixel-width (propertize "x" 'face 'gis-table)))
+        (widest (apply #'max
+                       (mapcar (lambda (marker)
+                                 ;; Under the faces vtable will draw it with:
+                                 ;; `error' and `warning' are bold in many
+                                 ;; themes, and bold is wider.
+                                 (string-pixel-width
+                                  (propertize (nth 1 marker)
+                                              'face (list (nth 2 marker) 'gis-table))))
+                               gis--progress-markers))))
+    (if (zerop unit) 1 (max 1 (ceiling (/ (float widest) unit))))))
+
+(defun gis--cell-module (module _table)
+  (let ((name (plist-get module :module)))
+    (if (plist-get module :root)
+        (propertize name 'face 'gis-root-module)
+      name)))
+
+(defun gis--cell-branch (module _table)
+  "Name of the branch MODULE is on, marked when its upstream was deleted.
+What it tracks and how far it has drifted is the Ahead/Behind column's
+job; repeating the remote name here (almost always `origin') would only
+be noise on every row for the rare row where it matters."
+  (let ((branch (plist-get module :branch)))
+    (cond
+     ;; No branch line at all: either git failed for this module, or the
+     ;; repository is in a state it printed nothing for.
+     ((null branch) (propertize "—" 'face 'gis-detached))
+     ((plist-get branch :detached) (propertize "HEAD(detached)" 'face 'gis-detached))
+     (t (let ((name (plist-get branch :name)))
+          (concat
+           (propertize name 'face (gis--branch-face name))
+           (when (plist-get branch :gone)
+             (propertize "⇢gone" 'face 'gis-behind))))))))
+
+(defun gis--cell-tracking (module _table)
+  "How far MODULE has drifted from the branch it tracks.
+Worded like the CLI does it, down to coloring the counts and leaving the
+words plain."
+  (let* ((branch (plist-get module :branch))
+         (ahead (or (plist-get branch :ahead) 0))
+         (behind (or (plist-get branch :behind) 0))
+         (ahead-part (concat "ahead " (propertize (number-to-string ahead)
+                                                  'face 'gis-ahead)))
+         (behind-part (concat "behind " (propertize (number-to-string behind)
+                                                    'face 'gis-behind))))
+    ;; ahead/behind are 0 rather than absent when nothing is tracked, and stay
+    ;; 0 once the upstream is gone, so the numbers only mean something when
+    ;; there is an upstream still there to compare against.
+    (cond ((or (null branch)
+               (null (plist-get branch :upstream))
+               (plist-get branch :gone))
+           (propertize "—" 'face 'gis-dim))
+          ((and (zerop ahead) (zerop behind)) (propertize "in sync" 'face 'gis-dim))
+          ((zerop behind) ahead-part)
+          ((zerop ahead) behind-part)
+          (t (concat ahead-part ", " behind-part)))))
+
+(defun gis--cell-changes (module _table)
+  "Counts of staged, unstaged and untracked files of MODULE.
+A file staged *and* modified counts on both sides, as in git's own short
+format."
+  (let ((staged 0) (unstaged 0) (untracked 0))
+    (dolist (file (plist-get module :files))
+      (let ((index (plist-get file :indexStatus))
+            (worktree (plist-get file :worktreeStatus)))
+        (if (and (equal index "?") (equal worktree "?"))
+            (setq untracked (1+ untracked))
+          (unless (member index gis--unmodified) (setq staged (1+ staged)))
+          (unless (member worktree gis--unmodified) (setq unstaged (1+ unstaged))))))
+    (if (and (zerop staged) (zerop unstaged) (zerop untracked))
+        ;; A module git said nothing about has no clean tree to report -- the
+        ;; check mark would be claiming one.  Dim rather than green either
+        ;; way: this column is scanned for the modules needing attention, so
+        ;; the settled ones should recede.
+        (propertize (if (plist-get module :branch) "✓" "—") 'face 'gis-dim)
+      (string-join
+       (delq nil
+             (list (and (> staged 0) (propertize (format "%dS" staged) 'face 'gis-staged))
+                   (and (> unstaged 0) (propertize (format "%dM" unstaged) 'face 'gis-unstaged))
+                   (and (> untracked 0) (propertize (format "%d?" untracked) 'face 'gis-dim))))
+       " "))))
+
+;;; Rendering
+
+(defvar-local gis--table nil
+  "The vtable currently displayed in this buffer, if any.")
+
+(defun gis--module-at-point ()
+  "Name of the module whose row point is on, if any."
+  (plist-get (vtable-current-object) :module))
+
+(defun gis--goto-module (name)
+  "Put point on the row of the module called NAME.
+`vtable-goto-object' compares with `eq', so it has to be handed the
+object of the table just built -- the one saved before the refresh could
+never match."
+  (when-let* ((table gis--table)
+              (object (seq-find (lambda (module)
+                                  (equal (plist-get module :module) name))
+                                (vtable-objects table))))
+    (vtable-goto-object object)))
+
+(defun gis--with-window (buffer render)
+  "Call RENDER with BUFFER's window selected, when it has one.
+vtable measures its columns against the selected window, and this runs
+from a process sentinel, where that is wherever the user happens to be."
+  (if-let* ((window (get-buffer-window buffer t)))
+      (with-selected-window window (funcall render))
+    (funcall render)))
+
+(defun gis--header-line (data modules stderr)
+  (concat
+   (format "%d modules" (length modules))
+   (when-let* ((fetched (plist-get data :fetchedAt)))
+     (format " | fetched at %s" (string-replace "T" " " fetched)))
+   ;; A module whose directory is missing, or that was cut short by the module
+   ;; timeout, is left out of the document and reported on stderr only -- and
+   ;; gis still exits 0 for the missing directory, so the status cannot carry
+   ;; this on its own.
+   (unless (string-empty-p (string-trim stderr))
+     (propertize " | gis wrote to stderr, see *Messages*" 'face 'warning))))
+
+(defun gis--insert-table (modules sort-by)
+  "Insert a table of MODULES, keeping the previous SORT-BY.
+Every column states its `:align': vtable otherwise guesses from the data,
+and guesses `right' for all of them when there is no data at all."
+  (let ((table (make-vtable
+                ;; The marker has a column of its own because vtable sorts on
+                ;; the getter's value: inside the Module cell it would sort the
+                ;; modules by state.
+                :columns (list (list :name ""        :align 'left
+                                     :width (gis--progress-width)
+                                     :getter #'gis--cell-progress)
+                               (list :name "Module"  :align 'left  :getter #'gis--cell-module)
+                               (list :name "Branch"  :align 'left  :getter #'gis--cell-branch)
+                               (list :name "Ahead/Behind" :align 'left
+                                     :getter #'gis--cell-tracking)
+                               (list :name "Changes" :align 'left  :getter #'gis--cell-changes))
+                :objects modules
+                ;; Keeps `header-line-format' for the summary, and avoids the
+                ;; header line minor mode being killed by a mode re-run.
+                :use-header-line nil
+                ;; vtable's own default face inherits `variable-pitch'.
+                :face 'gis-table
+                :keymap gis-status-vtable-map
+                :insert nil)))
+    (when sort-by (setf (vtable-sort-by table) sort-by))
+    (vtable-insert table)
+    table))
+
+(defun gis--render-failure (stdout stderr status)
+  "Report a run that produced no status document.
+STATUS alone cannot name the problem: gis exits 0 while printing
+something unparsable when its output is not what we asked for at all."
+  (setq header-line-format
+        (cond ((string-match-p "--format" stderr)
+               (format "%s does not understand --format=json, rebuild it" gis-program))
+              ((/= status 0) (format "%s failed (status %d)" gis-program status))
+              (t (format "%s printed no status document" gis-program))))
+  ;; stderr is where gis explains itself; fall back to stdout so unparsable
+  ;; output is shown rather than swallowed.
+  (let ((text (if (string-empty-p (string-trim stderr)) stdout stderr)))
+    (insert (if (string-empty-p (string-trim text))
+                "gis produced no output."
+              (ansi-color-apply text)))))
+
+(defun gis--render-status (stdout stderr status module)
+  "Render the status document STDOUT as a table, putting point on MODULE.
+STDERR and STATUS come from the same run.  The document is parsed first
+and the status only consulted afterwards, because gis exits non-zero as
+soon as one module's git command failed while still printing a complete
+document."
+  (let ((buffer (current-buffer)))
+    (unless (string-empty-p (string-trim stderr))
+      (message "gis: %s" (string-trim stderr)))
+    (gis--with-window
+     buffer
+     (lambda ()
+       (let ((inhibit-read-only t)
+             (data (gis--parse-status stdout))
+             (sort-by (and gis--table (vtable-sort-by gis--table))))
+         (erase-buffer)
+         (setq gis--table nil)
+         (if (null data)
+             (gis--render-failure stdout stderr status)
+           (let ((modules (gis--modules data)))
+             (setq header-line-format (gis--header-line data modules stderr))
+             (if (null modules)
+                 ;; An empty vtable spreads its columns over the whole window,
+                 ;; so there is nothing to draw here.
+                 (insert "No modules.")
+               (setq gis--table (gis--insert-table modules sort-by))
+               (when module (gis--goto-module module)))))
+         (set-buffer-modified-p nil))))))
+
+(provide 'gis-render)
