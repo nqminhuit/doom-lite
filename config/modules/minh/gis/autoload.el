@@ -135,17 +135,8 @@ Prefer .gis-modules over .gitmodules. Signal error if neither exists."
 
 ;;; Running gis
 ;;
-;; The status buffer used to be filled by `shell-command-to-string', which
-;; blocks all of Emacs.  `gis st' shells out to git once per submodule, so
-;; on a repo with many modules that is a visible freeze -- and the refresh
-;; keys (`f'/`g', and the sentinel in `gis--call-gis-function') run the
-;; same command, so every refresh froze the editor again.
-;;
-;; Commands that feed a completion prompt stay synchronous on purpose: the
-;; prompt cannot open until its candidates exist, so there is nothing to
-;; overlap with.  They do go through `process-lines' rather than a shell,
-;; which avoids quoting the arguments and surfaces a failing gis as an
-;; error instead of prompting with its stderr as the candidate list.
+;; Status runs asynchronously so refreshes never block Emacs.  Commands feeding a
+;; completion prompt stay synchronous and use `process-lines' (no shell quoting).
 
 (defvar-local gis--process nil
   "The gis process currently populating this buffer, if any.")
@@ -239,9 +230,7 @@ spliced into the middle of the document and make it unparsable."
 Synchronous by necessity -- the caller prompts with the result."
   (let ((default-directory (gis--get-gis-marker)))
     (condition-case err
-        ;; Split each line on whitespace, as the old
-        ;; `(split-string (shell-command-to-string ...))' did -- gis prints
-        ;; several branches per line.
+        ;; gis prints several branches per line.
         (mapcan #'split-string
                 (process-lines gis-program "branches" "--no-module-name"))
       (error (user-error "Could not list gis branches: %s"
@@ -249,9 +238,7 @@ Synchronous by necessity -- the caller prompts with the result."
 
 ;;; The status buffer
 ;;
-;; One buffer per root, not the single "gis-mode" buffer there used to be:
-;; that one reported on whichever root happened to create it.  Matched on
-;; `gis--root' rather than on the buffer name, which two roots can share.
+;; One buffer per root, matched on `gis--root' (buffer names can collide across roots).
 
 (defun gis--status-buffer (root &optional create)
   "The status buffer reporting on ROOT, made when CREATE and there is none."
@@ -268,13 +255,8 @@ Synchronous by necessity -- the caller prompts with the result."
           ;; The mode first: it runs `kill-all-local-variables'.
           (gis-status-mode)
           (setq-local gis--root root)
-          ;; NOTE: `buffer-file-name' is deliberately left alone.  It used to
-          ;; be pointed at the module root, but this is a `special-mode'
-          ;; buffer that visits no file -- claiming to visit a *directory*
-          ;; made Emacs offer to save it, let `find-file' on the root reuse
-          ;; this buffer, and sent vc and the mode line looking for a branch
-          ;; in a non-file buffer.  `default-directory' is what the commands
-          ;; here actually use.
+          ;; Leave `buffer-file-name' unset: this buffer visits no file, and setting it
+          ;; makes Emacs offer to save it and vc look for a branch.
           (setq-local default-directory root)
           (setq-local revert-buffer-function
                       (lambda (&rest _) (gis--status-reload)))
@@ -638,13 +620,8 @@ document."
 
 ;;; Running a gis command
 ;;
-;; Nothing here displays a buffer.  This used to end in `gis/status', whose
-;; `switch-to-buffer' then fired from a sentinel: a fetch finishing after
-;; you had moved on took over the window you were looking at.  The result
-;; lands in the root's status buffer whether or not it is on screen.
-;;
-;; Arguments come as a list rather than a shell command line, so that
-;; `--progress' can be appended and names need no quoting.
+;; Never displays a buffer (a sentinel must not steal the window); results land in
+;; the root's status buffer.  Arguments are a list, so no shell quoting.
 
 (defun gis--progress-parse (line)
   "Parse LINE, one `--progress' snapshot, into an alist of module to state.
@@ -863,11 +840,11 @@ the module at point."
   (interactive)
   (let* ((completion-ignore-case t)
          (default-directory (gis--get-gis-marker))
-         (branchName (read-string "Create branch: "))
+         (branch-name (read-string "Create branch: "))
          (modules (completing-read-multiple "Modules: "
                                             (gis--parse-modules)
                                             #'prot-common-crm-exclude-selected-p)))
-    (gis--call-gis-function (append (list "cb" branchName) modules)
+    (gis--call-gis-function (append (list "cb" branch-name) modules)
                             "branching")))
 
 ;;;###autoload
@@ -890,9 +867,9 @@ the module at point."
   (let* ((completion-ignore-case t)
          (default-directory (gis--get-gis-marker))
          (branches (gis--branches))
-         (branchName (consult--read branches :prompt "Branch to push: ")))
+         (branch-name (consult--read branches :prompt "Branch to push: ")))
     (gis--call-gis-function
-     (append (list "push" branchName "--no-interactive" "--progress")
+     (append (list "push" branch-name "--no-interactive" "--progress")
              ;; transient hands its arguments back as "-f ", trailing space
              ;; and all, which gis would reject as an argv entry.
              (seq-remove #'string-empty-p
@@ -923,7 +900,7 @@ The status document already carries it, so this no longer has to ask git."
 
 ;;;###autoload
 (defun gis/remote-prune-origin()
-  "Run `git remote prune origin' on each submodule"
+  "Run `git remote prune origin' on each submodule."
   (interactive)
   (gis--call-gis-function '("remote-prune-origin" "--progress") "pruning"))
 
@@ -935,8 +912,8 @@ The status document already carries it, so this no longer has to ask git."
   (let* ((completion-ignore-case t)
          (default-directory (gis--get-gis-marker))
          (branches (gis--branches))
-         (branchName (consult--read branches :prompt "Base branch: ")))
-    (gis--call-gis-function (list "prune" branchName "--progress") "pruning")))
+         (branch-name (consult--read branches :prompt "Base branch: ")))
+    (gis--call-gis-function (list "prune" branch-name "--progress") "pruning")))
 
 ;;;###autoload
 (defun gis/rebase-current-origin()
