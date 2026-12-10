@@ -472,4 +472,47 @@
     (should (eq (kbt--lookup doom-leader-map "k c") #'calc))
     (should-not (eq (kbt--lookup doom-leader-map "t c") #'calc))))
 
+;;; gis keys, ghostel workspace unbinds and the evil `c' binding
+
+;; Stand-ins for the gis package's maps, so the config's `map!' forms have keymaps to bind into.
+(defvar gis-status-vtable-map (make-sparse-keymap))
+(defvar gis-status-mode-map (make-sparse-keymap))
+
+(kbt--test gis-keys-bound-in-vtable-and-normal-maps
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (dolist (entry m--gis-keys)
+      (let ((key (car entry)) (cmd (cadr entry)))
+        (should (eq (kbt--lookup gis-status-vtable-map key) cmd))
+        (should (eq (kbt--state-lookup 'normal gis-status-mode-map key) cmd))))))
+
+(kbt--test gis-vtable-only-keys
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (should (eq (kbt--lookup gis-status-vtable-map "S") #'vtable-sort-by-current-column))
+    (should-not (kbt--state-lookup 'normal gis-status-mode-map "S"))
+    (should (kbt--label-p gis-status-vtable-map "RET" "magit status"))))
+
+(kbt--test ghostel-workspace-keys-expand-as-literal-map
+  (kbt--load-keybindings-config)
+  (let ((noninteractive nil))
+    (should (equal (macroexpand-all '(m--ghostel-unbind-workspace-keys!))
+                   (macroexpand-all
+                    '(map! (:after ghostel
+                            (:map ghostel-semi-char-mode-map
+                                  "M-1" nil "M-2" nil "M-3" nil "M-4" nil "M-5" nil
+                                  "M-6" nil "M-7" nil "M-8" nil "M-9" nil "M-0" nil))))))))
+
+(kbt--test evil-c-changes-without-register
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (should (eq (kbt--lookup evil-normal-state-map "c") #'evil-change-without-register))
+    (should (eq (kbt--lookup evil-visual-state-map "c") #'evil-change-without-register))))
+
+(ert-deftest keybinds/root-config-no-longer-binds-evil-c ()
+  (should-not (string-match-p "evil-change-without-register"
+                              (with-temp-buffer
+                                (insert-file-contents (expand-file-name "config.el" (tcd-config-dir)))
+                                (buffer-string)))))
+
 ;;; keybinds-tests.el ends here
