@@ -530,6 +530,18 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
       (should (string-prefix-p "calc: " (cadr err))))
     (should (equal (buffer-string) "2+ = 9"))))
 
+(ert-deftest minh-calc/appends-a-result-when-there-is-none ()
+  (with-temp-buffer
+    (insert "2*6")
+    (m/quick-calc-region (point-min) (point-max))
+    (should (equal (buffer-string) "2*6 = 12"))))
+
+(ert-deftest minh-calc/blank-region-is-a-user-error-and-leaves-the-buffer-alone ()
+  (with-temp-buffer
+    (insert "   ")
+    (should-error (m/quick-calc-region (point-min) (point-max)) :type 'user-error)
+    (should (equal (buffer-string) "   "))))
+
 ;;; m/run-sh-paragraph
 
 (defun minh-tests--sh-paragraph-command (line)
@@ -555,6 +567,28 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
   (let ((command (minh-tests--sh-paragraph-command 1)))
     (should (string-match-p "echo a" command))
     (should-not (string-match-p "echo b" command))))
+
+(ert-deftest minh-sh-paragraph/without-a-header-is-a-user-error-and-compiles-nothing ()
+  (with-temp-buffer
+    (sh-mode)
+    (outline-minor-mode 1)
+    (insert "echo a\necho b\n")
+    (goto-char (point-min))
+    (cl-letf (((symbol-function 'compile) (lambda (&rest _) (error "compile must not run"))))
+      (should-error (m/run-sh-paragraph) :type 'user-error))))
+
+(ert-deftest minh-sh-paragraph/prepends-the-vars-block ()
+  (with-temp-buffer
+    (sh-mode)
+    (outline-minor-mode 1)
+    (insert "### vars\ntoken=x\n### a\necho a\n")
+    (goto-char (point-min))
+    (forward-line 3)
+    (let (command)
+      (cl-letf (((symbol-function 'compile) (lambda (cmd &rest _) (setq command cmd))))
+        (m/run-sh-paragraph))
+      (should (string-prefix-p "token=x\n" command))
+      (should (string-match-p "echo a" command)))))
 
 ;;; modeline flymake counts
 
@@ -685,5 +719,148 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
       (prot-modeline--update-branch))
     (should (equal (substring-no-properties prot-modeline--branch) "main"))
     (should-not (string-search "🌿" prot-modeline--branch))))
+
+;;; gis command layer: progress filter, finish reporting and running commands
+
+(defmacro minh-tests--capture-messages (var &rest body)
+  "Run BODY, collecting the formatted `message' calls into VAR, in order."
+  (declare (indent 1))
+  `(let ((,var nil))
+     (cl-letf (((symbol-function 'message)
+                (lambda (fmt &rest args) (push (apply #'format fmt args) ,var) nil)))
+       ,@body)
+     (setq ,var (nreverse ,var))))
+
+(defmacro minh-tests--with-gis-command (buffer &rest body)
+  "Run BODY with BUFFER a fresh gis status buffer on a temp root, refresh stubbed."
+  (declare (indent 1))
+  `(minh-tests--with-gis-root root
+     (let ((gis-auto-fetch-interval nil)
+           (,buffer (gis--status-buffer root t)))
+       (unwind-protect
+           (cl-letf (((symbol-function 'gis--status-refresh) #'ignore))
+             ,@body)
+         (when (buffer-live-p ,buffer) (kill-buffer ,buffer))))))
+
+(defun minh-tests--gis-wait (pred)
+  "Pump process output until PRED returns non-nil, or fail after 10 seconds."
+  (with-timeout (10 (error "Timed out waiting for the gis command"))
+    (while (not (funcall pred))
+      (accept-process-output nil 0.05))))
+
+(defun minh-tests--gis-idle-p (buffer)
+  "Non-nil once BUFFER has no gis command process left."
+  (null (buffer-local-value 'gis--command-process buffer)))
+
+(defun minh-tests--gis-run-sh (buffer script label)
+  "Run SCRIPT with sh as the gis program, in BUFFER as LABEL, and wait for it to end."
+  (let ((gis-program "sh"))
+    (gis--run-command (list "-c" script) label buffer))
+  (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
+
+(ert-deftest minh-gis/progress-filter-applies-the-newest-snapshot ()
+  (minh-tests--with-gis-command buffer
+    (funcall (gis--make-progress-filter buffer) nil
+             (concat "{\"alpha\":{\"status\":\"running\"}}\n"
+                     "{\"alpha\":{\"status\":\"done\"},\"beta\":{\"status\":\"running\"}}\n"))
+    (should (equal (buffer-local-value 'gis--progress buffer)
+                   '(("alpha" . "done") ("beta" . "running"))))))
+
+(ert-deftest minh-gis/progress-filter-waits-for-the-end-of-a-line ()
+  (minh-tests--with-gis-command buffer
+    (let ((filter (gis--make-progress-filter buffer)))
+      (funcall filter nil "{\"alpha\":{\"sta")
+      (should-not (buffer-local-value 'gis--progress buffer))
+      (funcall filter nil "tus\":\"failed\"}}\n")
+      (should (equal (buffer-local-value 'gis--progress buffer) '(("alpha" . "failed")))))))
+
+(ert-deftest minh-gis/progress-filter-keeps-non-json-lines-as-the-log ()
+  (minh-tests--with-gis-command buffer
+    (funcall (gis--make-progress-filter buffer) nil
+             "WARNING: beta timed out\n{\"beta\":{\"status\":\"failed\"}}\nERROR: gamma\n")
+    (should (equal (buffer-local-value 'gis--command-log buffer)
+                   '("WARNING: beta timed out" "ERROR: gamma")))
+    (should (equal (buffer-local-value 'gis--progress buffer) '(("beta" . "failed"))))))
+
+(ert-deftest minh-gis/finish-keeps-only-final-module-states ()
+  (minh-tests--with-gis-command buffer
+    (with-current-buffer buffer
+      (setq gis--progress '(("alpha" . "done") ("beta" . "running") ("gamma" . "failed"))))
+    (minh-tests--capture-messages _messages
+      (gis--command-finished buffer "fetch" 0 ""))
+    (should (equal (buffer-local-value 'gis--progress buffer)
+                   '(("alpha" . "done") ("gamma" . "failed"))))))
+
+(ert-deftest minh-gis/finish-success-reports-and-refreshes ()
+  (minh-tests--with-gis-command buffer
+    (let (refreshed)
+      (cl-letf (((symbol-function 'gis--status-refresh) (lambda (&rest _) (setq refreshed t))))
+        (should (equal (minh-tests--capture-messages messages
+                         (gis--command-finished buffer "fetch" 0 ""))
+                       '("gis fetch finished.")))
+        (should refreshed)))))
+
+(ert-deftest minh-gis/finish-success-with-warnings-reports-them ()
+  (minh-tests--with-gis-command buffer
+    (with-current-buffer buffer (setq gis--command-log '("WARNING: beta timed out")))
+    (should (equal (minh-tests--capture-messages messages
+                     (gis--command-finished buffer "fetch" 0 ""))
+                   '("gis fetch finished: WARNING: beta timed out")))))
+
+(ert-deftest minh-gis/finish-failure-quotes-stdout-without-stderr ()
+  (minh-tests--with-gis-command buffer
+    (should (equal (minh-tests--capture-messages messages
+                     (gis--command-finished buffer "push" 1 "rejected\n"))
+                   '("gis push failed (status 1): rejected")))))
+
+(ert-deftest minh-gis/finish-failure-prefers-the-stderr-log ()
+  (minh-tests--with-gis-command buffer
+    (with-current-buffer buffer (setq gis--command-log '("ERROR: no remote")))
+    (should (equal (minh-tests--capture-messages messages
+                     (gis--command-finished buffer "push" 2 "ignored stdout"))
+                   '("gis push failed (status 2): ERROR: no remote")))))
+
+(ert-deftest minh-gis/run-command-success-runs-the-program-and-refreshes ()
+  (minh-tests--with-gis-command buffer
+    (let (refreshed)
+      (cl-letf (((symbol-function 'gis--status-refresh) (lambda (&rest _) (setq refreshed t))))
+        (should (equal (minh-tests--capture-messages messages
+                         (minh-tests--gis-run-sh buffer "exit 0" "fetch"))
+                       '("gis fetch finished.")))
+        (should refreshed)))
+    (should (minh-tests--gis-idle-p buffer))
+    (should-not (buffer-local-value 'gis--command-label buffer))))
+
+(ert-deftest minh-gis/run-command-failure-reports-the-exit-status ()
+  (minh-tests--with-gis-command buffer
+    (should (equal (minh-tests--capture-messages messages
+                     (minh-tests--gis-run-sh buffer "echo conflict; exit 3" "rebase"))
+                   '("gis rebase failed (status 3): conflict")))))
+
+(ert-deftest minh-gis/second-command-while-running-is-refused ()
+  (minh-tests--with-gis-command buffer
+    (let ((gis-program "sh"))
+      (gis--run-command '("-c" "sleep 30") "fetching" buffer))
+    (let ((proc (buffer-local-value 'gis--command-process buffer)))
+      (unwind-protect
+          (let ((err (should-error (gis--call-gis-function '("pull") "pulling") :type 'user-error)))
+            (should (string-match-p "gis fetching is already running" (cadr err))))
+        (minh-tests--capture-messages _messages
+          (signal-process proc 'kill)
+          (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))))))
+
+(ert-deftest minh-gis/shell-command-success-reports-finished ()
+  (minh-tests--with-gis-command buffer
+    (should (equal (minh-tests--capture-messages messages
+                     (gis--call-gis-shell "true" "rm")
+                     (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
+                   '("gis rm..." "gis rm finished.")))))
+
+(ert-deftest minh-gis/shell-command-failure-reports-its-status ()
+  (minh-tests--with-gis-command buffer
+    (should (equal (minh-tests--capture-messages messages
+                     (gis--call-gis-shell "exit 3" "rm")
+                     (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
+                   '("gis rm..." "gis rm failed (status 3)")))))
 
 ;;; minh-modules-tests.el ends here

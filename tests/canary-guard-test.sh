@@ -27,7 +27,7 @@ src=$TMP/src
 git clone -q "$TMP/origin.git" "$src" 2>/dev/null
 mkdir -p "$src/bin" "$src/tests" "$src/config"
 touch "$src/config/init.el"
-cp "$ROOT/tests/canary.sh" "$ROOT/tests/canary-result.sh" "$src/tests/"
+cp "$ROOT/tests/canary.sh" "$ROOT/tests/canary-result.sh" "$ROOT/tests/lib.sh" "$src/tests/"
 cat >"$src/bin/doom" <<'STUB'
 #!/bin/sh
 case "$1" in
@@ -41,6 +41,7 @@ case "$1" in
       none) printf 'updated=0\ntotal=9\n' >"$DOOM_CANARY_RESULT"; exit 0 ;;
       cfg) printf 'updated=0\ntotal=9\n' >"$DOOM_CANARY_RESULT"; echo "$DOOMDIR" >"$STUB_OUT"; exit 0 ;;
       noresult) exit 0 ;;
+      unresolved) echo "Could not resolve 1 repo(s)" >&2; exit 1 ;;
       *) exit 1 ;;
     esac ;;
 esac
@@ -160,6 +161,10 @@ status_is "fail $today bump $state/$today.log"
 steps_are "missing result: no step ran" "bump"
 expect "missing result leaves no last-result" test ! -e "$state/last-result"
 expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 10
+check "unresolved repo fails at bump" 1 "FAILED at step bump" STUB_DOOM=unresolved
+status_is "fail $today bump $state/$today.log"
+steps_are "unresolved repo: no step ran" "bump"
+expect "unresolved repo leaves no last-result" test ! -e "$state/last-result"
 
 for i in $(seq -w 1 35); do : >"$state/2020-01-$i.log"; done
 check "run after old logs" 0 "no updates" STUB_DOOM=none

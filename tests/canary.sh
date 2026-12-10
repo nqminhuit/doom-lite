@@ -8,12 +8,13 @@
 set -uo pipefail
 
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+# shellcheck source=lib.sh
+source "$SRC/tests/lib.sh"
 DIR=${DOOM_CANARY_DIR:-$HOME/worktrees/doom-lite/doom-lite-canary}
 CONFIG=${DOOM_LITE_CONFIG:-} # default: the worktree's own config/, so core and config come from the same ref
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/doom-lite-canary
 LIVE=$HOME/.config/doom-lite
 GRAMMARS=${DOOM_CANARY_GRAMMARS:-$LIVE/.local/etc/tree-sitter} # where to copy tree-sitter grammars from
-SOCK=doom-smoke
 REF=${DOOM_CANARY_REF:-origin/master}
 KEEP_LOGS=30
 TODAY=$(date +%F)
@@ -35,7 +36,7 @@ dir=$(real "$DIR")
 [[ $dir != "$(real "$SRC")" ]] || refuse "$DIR is the source checkout"
 [[ $dir != "$(real "$LIVE")" ]] || refuse "$DIR is the live install $LIVE"
 [[ -z $CONFIG || -f ${CONFIG%/}/init.el ]] || refuse "no init.el in $CONFIG (set DOOM_LITE_CONFIG)"
-if emacsclient -s "$SOCK" --eval t >/dev/null 2>&1; then refuse "daemon $SOCK already live"; fi
+if daemon_live; then refuse "daemon $SOCK already live"; fi
 
 if [[ -e $dir ]]; then
   [[ $(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) == "$dir" ]] ||
@@ -76,7 +77,7 @@ else
 fi
 
 export EMACSDIR="$dir/" DOOMDIR="${CONFIG%/}/" DOOM_LITE_CONFIG="$CONFIG"
-unset DOOMLOCALDIR DOOMPROFILE
+scrub_doom_env
 result=$(mktemp)
 rm -f "$result"
 trap 'rm -f "$result" "$RESULT_KEEP.tmp"' EXIT
