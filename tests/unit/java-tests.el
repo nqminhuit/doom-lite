@@ -79,3 +79,55 @@
     (unwind-protect
         (should (equal (plist-get (jdtls-initialization-options) :bundles) (vector jar)))
       (delete-file jar))))
+
+;;; jdt:// file name handler
+
+(defvar doom-cache-dir)
+
+(defconst java-tests--jdt-uri "jdt://contents/rt.jar/java.lang/String.class?=x")
+
+(defmacro java-tests--with-jdt-server (calls &rest body)
+  "Run BODY with a fake eglot server; CALLS collects each class-contents request."
+  (declare (indent 1))
+  `(let ((doom-cache-dir (file-name-as-directory (make-temp-file "java-tests-jdt" t))))
+     (unwind-protect
+         (cl-letf (((symbol-function 'eglot-current-server) (lambda () 'fake-server))
+                   ((symbol-function 'jsonrpc-request)
+                    (lambda (server method params &rest _)
+                      (push (list server method params) ,calls)
+                      "class String {}")))
+           ,@body)
+       (delete-directory doom-cache-dir t))))
+
+(ert-deftest java/jdt-uri-handler-registered ()
+  (should (eq (find-file-name-handler java-tests--jdt-uri 'insert-file-contents)
+              '+java/eglot-jdt-uri-handler)))
+
+(ert-deftest java/jdt-uri-handler-fetches-and-caches ()
+  (let (calls)
+    (java-tests--with-jdt-server calls
+      (let ((path (file-truename java-tests--jdt-uri)))
+        (should (string-prefix-p (expand-file-name "eglot-java" doom-cache-dir) path))
+        (should (equal (with-temp-buffer (insert-file-contents path) (buffer-string))
+                       "class String {}"))
+        (should (equal (file-truename java-tests--jdt-uri) path))
+        (should (= (length calls) 1))
+        (should (eq (nth 1 (car calls)) :java/classFileContents))
+        (should (equal (nth 2 (car calls)) (list :uri java-tests--jdt-uri)))))))
+
+(ert-deftest java/jdt-uri-handler-unrelated-ops-delegate ()
+  (let (calls)
+    (java-tests--with-jdt-server calls
+      ;; Called directly: dispatch through other handlers (e.g. tramp) depends on load order.
+      (should-not (+java/eglot-jdt-uri-handler 'file-directory-p java-tests--jdt-uri))
+      ;; The handler fetches a matching class before dispatching on the operation.
+      (should (= (length calls) 1)))))
+
+(ert-deftest java/jdt-uri-handler-bad-uri-falls-through ()
+  (let ((bad "jdt://contents/rt.jar/java.lang/String.class")
+        calls)
+    (java-tests--with-jdt-server calls
+      (should-not (+java/eglot-jdt-uri-handler 'file-directory-p bad))
+      (should-not calls))))
+
+;;; java-tests.el ends here

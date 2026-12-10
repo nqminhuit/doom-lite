@@ -189,3 +189,51 @@
           (doom-cli--exit-pager-maybe nil c))
       (kill-buffer (doom-cli-context-stdout c)))
     (should (eql code 1))))
+
+;;; Debugger output for package errors
+
+(defvar doom-packages--last-failure)
+(defvar doom-print-stream)
+(load (expand-file-name "lisp/lib/debug.el" clct-root) nil t)
+
+(defun clct--debugger-output (data context)
+  "Run `doom-cli-debugger' on DATA and return what it printed to stdout."
+  (with-temp-buffer
+    (let ((doom-print-stream (current-buffer))
+          (inhibit-message t))
+      (cl-letf (((symbol-function 'exit!) #'ignore))
+        (doom-cli-debugger 'error data context)))
+    (buffer-string)))
+
+(ert-deftest cli-debugger/package-error-shows-log-tail ()
+  (let* ((dir (file-name-as-directory (make-temp-file "clct-debugger" t)))
+         (doom-cli-log-file-format (expand-file-name "cli.%s.%s.%s" dir))
+         (log (mapconcat (lambda (n) (format "log line %02d" n)) (number-sequence 1 30) "\n"))
+         (doom-packages--last-failure log)
+         (context (clct--context "doom")))
+    (unwind-protect
+        (let ((out (clct--debugger-output '(doom-package-error "magit" "git fetch failed")
+                                          context)))
+          (should (string-search "log line 30" out))
+          (should (string-search "log line 15" out))
+          (should-not (string-search "log line 14" out))
+          (should-not (string-search "log line 01" out))
+          (should (file-exists-p (doom-cli--output-file 'error context)))
+          (should (equal (with-temp-buffer
+                           (insert-file-contents (doom-cli--output-file 'error context))
+                           (buffer-string))
+                         log)))
+      (delete-directory dir t))))
+
+(ert-deftest cli-debugger/non-package-error-has-no-log-tail ()
+  (let* ((dir (file-name-as-directory (make-temp-file "clct-debugger" t)))
+         (doom-cli-log-file-format (expand-file-name "cli.%s.%s.%s" dir))
+         (doom-packages--last-failure "log line 01\nlog line 30")
+         (out (unwind-protect
+                  (clct--debugger-output '(error "boom") (clct--context "doom"))
+                (delete-directory dir t))))
+    (should (string-search "boom" out))
+    (should-not (string-search "threw an error" out))
+    (should-not (string-search "failing command's output" out))
+    (should-not (string-search "log line 30" out))))
+
