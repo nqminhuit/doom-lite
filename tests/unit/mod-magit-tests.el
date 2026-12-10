@@ -6,12 +6,12 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst mmt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mmt--root th-root)
 
 (defun mmt--path (rel) (expand-file-name rel mmt--root))
 
-(load (mmt--path "lisp/doom-lib.el") nil t)
+(th-load-core)
 (load (mmt--path "lisp/lib/buffers.el") nil t)
 
 ;;; Magit stand-ins

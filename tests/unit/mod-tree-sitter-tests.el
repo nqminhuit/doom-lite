@@ -4,10 +4,10 @@
 (require 'cl-lib)
 (require 'treesit)
 
-(defconst mts--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mts--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" mts--root) nil t)
+(th-load-core)
 (load (expand-file-name "modules/tools/tree-sitter/autoload/tree-sitter.el" mts--root) nil t)
 
 ;; Stand-in for the config.el function of the same name, which needs the full module.

@@ -2,14 +2,10 @@
 
 (require 'ert)
 
-(defconst cmt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst cmt--root th-root)
 
-(load (expand-file-name "tests/packages-paths.el" cmt--root) nil t)
-
-(dolist (pkg '("evil" "goto-chg" "evil-nerd-commenter"))
-  (let ((dir (tpp-build-dir cmt--root pkg)))
-    (when (file-directory-p dir) (add-to-list 'load-path dir))))
+(th-add-evil-to-load-path "evil-nerd-commenter")
 
 (defconst cmt--evil-p (require 'evil nil t))
 

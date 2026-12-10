@@ -6,8 +6,8 @@
 (defconst bp-test-packages
   '(eglot eldoc flymake jsonrpc project xref seq external-completion transient compat))
 
-(defconst bp-test-root
-  (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst bp-test-root th-root)
 
 (defun bp-test--forms (file)
   "Return all top-level forms read from FILE."

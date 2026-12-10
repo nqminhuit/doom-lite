@@ -2,8 +2,8 @@
 
 (require 'ert)
 
-(defconst pl2-test-root
-  (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst pl2-test-root th-root)
 
 (defvar doom-local-dir (file-name-as-directory (make-temp-file "pl2-local" t)))
 (defvar doom-data-dir (expand-file-name "etc/" doom-local-dir))
@@ -11,7 +11,7 @@
 (add-hook 'kill-emacs-hook (lambda () (delete-directory doom-local-dir t)))
 
 (load (expand-file-name "lisp/doom.el" pl2-test-root) nil t)
-(load (expand-file-name "lisp/doom-lib.el" pl2-test-root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/doom-profiles.el" pl2-test-root) nil t)
 
 (ert-deftest profile-layout/init-file ()

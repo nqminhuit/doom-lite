@@ -3,12 +3,12 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst prt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst prt--root th-root)
 
 (defun prt--path (rel) (expand-file-name rel prt--root))
 
-(load (prt--path "lisp/doom-lib.el") nil t)
+(th-load-core)
 (unless (boundp 'doom-profile-state-dir)
   (defvar doom-profile-state-dir (make-temp-file "prt-state" t)))
 (load (prt--path "lisp/doom-projects.el") nil t)

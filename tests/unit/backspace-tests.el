@@ -2,12 +2,12 @@
 
 (require 'ert)
 
-(defconst bt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst bt--root th-root)
 
 (defun bt--path (rel) (expand-file-name rel bt--root))
 
-(load (bt--path "lisp/doom-lib.el") nil t)
+(th-load-core)
 (unless (fboundp 'modulep!) (defmacro modulep! (&rest _) nil))
 (load (bt--path "lisp/lib/text.el") nil t)
 (load (bt--path "modules/config/default/autoload/text.el") nil t)

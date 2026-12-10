@@ -3,8 +3,8 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst lookup-lsp-test--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst lookup-lsp-test--root th-root)
 
 (defconst lookup-lsp-test--removed-files
   '("modules/tools/lsp/+lsp.el"

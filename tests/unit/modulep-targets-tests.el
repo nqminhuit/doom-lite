@@ -6,8 +6,8 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst modulep-test--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst modulep-test--root th-root)
 
 (load (expand-file-name "tests/config-dir.el" modulep-test--root) nil t)
 

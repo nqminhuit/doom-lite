@@ -3,8 +3,8 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst gh-test-root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst gh-test-root th-root)
 
 (defvar doom-data-dir "/fake/data/")
 (defvar doom-real-buffer-modes nil)
@@ -12,7 +12,7 @@
 (defvar ghostel-module-directory nil)
 (defvar ghostel-pre-spawn-hook nil)
 
-(load (expand-file-name "lisp/doom-lib.el" gh-test-root) nil t)
+(th-load-core)
 
 ;; Run only :init and :config, as when ghostel loads; hooks/conditions are not evaluated.
 (defmacro use-package! (_name &rest args)

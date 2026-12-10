@@ -6,11 +6,9 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst pl-test-root
-  (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst pl-test-root th-root)
 
-;; The only place that knows where build dirs live.
-(defconst pl-test-build-root ".local/packages/build-31.1/")
 
 (defconst pl-test-fixture "tests/fixtures/packages-layout.eld")
 
@@ -24,12 +22,12 @@
 
 (defun pl-test--path (rel) (expand-file-name rel pl-test-root))
 
-(defun pl-test--build-root () (pl-test--path pl-test-build-root))
+(defun pl-test--build-root () (tpp-build-dir pl-test-root))
 
 ;; The init file marks a real sync: CI clones a few packages into the build dir without one.
 (defun pl-test--synced-p ()
   (and (file-directory-p (pl-test--build-root))
-       (file-exists-p (pl-test--path ".local/etc/@/init.31.1.el"))))
+       (file-exists-p (pl-test--path (format ".local/etc/@/init.%s.el" emacs-version)))))
 
 (defun pl-test--package-names ()
   "Installed package names: every build dir."
@@ -108,7 +106,7 @@
   (when (getenv pl-test-skip-env)
     (ert-skip "fixture is frozen at the current pins; a bump may change package file lists"))
   (unless (pl-test--synced-p)
-    (ert-skip (format "%s not synced; run EMACSDIR=<checkout>/ DOOMDIR=<config>/ bin/doom sync" pl-test-build-root)))
+    (ert-skip (format "%s not synced; run EMACSDIR=<checkout>/ DOOMDIR=<config>/ bin/doom sync" (file-relative-name (pl-test--build-root) pl-test-root))))
   (let ((want (plist-get (pl-test--read-fixture) :packages))
         (have (plist-get (pl-test--capture) :packages)))
     (should (equal (mapcar #'car have) (mapcar #'car want)))

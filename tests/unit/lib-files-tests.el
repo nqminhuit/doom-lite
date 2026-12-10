@@ -5,10 +5,10 @@
 (require 'saveplace)
 (require 'recentf)
 
-(defconst lft--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst lft--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" lft--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/process.el" lft--root) nil t)
 ;; Stand-ins for the module system, which is not needed to exercise cookies.
 (unless (fboundp 'with-doom-module)

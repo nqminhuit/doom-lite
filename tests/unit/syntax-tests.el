@@ -5,8 +5,8 @@
 (require 'flymake)
 (require 'sh-script)
 
-(defconst syntax-test--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst syntax-test--root th-root)
 
 ;; Evaluate only the hook function; the rest of config.el needs Doom macros.
 (with-temp-buffer

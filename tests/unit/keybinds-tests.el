@@ -2,21 +2,18 @@
 
 (require 'ert)
 
-(defconst kbt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst kbt--root th-root)
 
 (defun kbt--path (rel) (expand-file-name rel kbt--root))
 
-(load (kbt--path "tests/packages-paths.el") nil t)
 (load (kbt--path "tests/config-dir.el") nil t)
 
-(dolist (pkg '("evil" "goto-chg" "general"))
-  (let ((dir (tpp-build-dir kbt--root pkg)))
-    (when (file-directory-p dir) (add-to-list 'load-path dir))))
+(th-add-evil-to-load-path "general")
 
 (defvar doom-after-init-hook nil)
 (defvar doom-after-modules-init-hook nil)
-(load (kbt--path "lisp/doom-lib.el") nil t)
+(th-load-core)
 (unless (fboundp 'modulep!) (defmacro modulep! (&rest _) nil))
 
 (defconst kbt--evil-p (require 'evil nil t))

@@ -3,22 +3,22 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst pt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst pt--root th-root)
 
 (defun pt--path (rel) (expand-file-name rel pt--root))
 
 ;; Old implementation if modules/ui/popup exists, else the core shim.
 (if (file-directory-p (pt--path "modules/ui/popup"))
     (progn
-      (load (pt--path "lisp/doom-lib.el") nil t)
+      (th-load-core)
       (unless (fboundp 'modulep!) (defmacro modulep! (&rest _) nil))
       (load (pt--path "modules/ui/popup/autoload/settings.el") nil t)
       (load (pt--path "modules/ui/popup/autoload/popup.el") nil t)
       (cl-letf (((symbol-function 'load!) #'ignore))
         (load (pt--path "modules/ui/popup/config.el") nil t))
       (+popup-mode 1))
-  (load (pt--path "lisp/doom-lib.el") nil t)
+  (th-load-core)
   (load (pt--path "lisp/lib/popup.el") nil t))
 
 (defun pt--reset ()

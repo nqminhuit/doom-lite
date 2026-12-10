@@ -5,10 +5,10 @@
 (require 'project)
 (require 'subr-x)
 
-(defconst lbt--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst lbt--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" lbt--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/buffers.el" lbt--root) nil t)
 
 (defconst lbt--prefix "lbt-test-")

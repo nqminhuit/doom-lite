@@ -4,10 +4,10 @@
 (require 'cl-lib)
 (require 'project)
 
-(defconst mgh--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst mgh--root th-root)
 
-(load (expand-file-name "lisp/doom-lib.el" mgh--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/projects.el" mgh--root) nil t)
 (load (expand-file-name "modules/term/ghostel/autoload.el" mgh--root) nil t)
 

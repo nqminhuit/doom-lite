@@ -3,15 +3,15 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst lsc--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst lsc--root th-root)
 
 (defvar doom-profile-data-dir (expand-file-name "lsc-data-unused/" temporary-file-directory))
 (defvar doom-switch-buffer-hook nil)
 (defvar doom-switch-window-hook nil)
 (defvar doom-scratch-buffer-created-hook nil)
 
-(load (expand-file-name "lisp/doom-lib.el" lsc--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/scratch.el" lsc--root) nil t)
 
 (defconst lsc--default-name "*doom:scratch*")

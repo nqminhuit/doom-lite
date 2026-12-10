@@ -5,8 +5,8 @@
 (require 'desktop)
 (require 'cus-edit)
 
-(defconst lst--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst lst--root th-root)
 
 (defvar doom-theme nil)
 (defvar doom-load-theme-hook nil)
@@ -19,7 +19,7 @@
 ;; Stands in for lisp/doom-profiles.el, which `doom/reload-env' requires.
 (provide 'doom-profiles)
 
-(load (expand-file-name "lisp/doom-lib.el" lst--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/files.el" lst--root) nil t)
 (load (expand-file-name "lisp/lib/sessions.el" lst--root) nil t)
 (load (expand-file-name "lisp/lib/themes.el" lst--root) nil t)

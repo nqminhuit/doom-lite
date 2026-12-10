@@ -13,6 +13,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The one place CI names the Emacs version (job names can't read env); build dirs are build-<version>.
+env:
+  EMACS_VERSION: '31.1'
+
 jobs:
   test:
     name: Emacs 31.1
@@ -23,12 +27,12 @@ jobs:
 
       - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master as of 2026-12-10
         with:
-          version: '31.1'
+          version: ${{ env.EMACS_VERSION }}
 
       - name: Install Evil at the pinned commits
         # keybinds and comment tests need Evil. Pins come from packages.el so
         # CI tests the same commits users get; no compile, load-path is enough.
-        run: tests/ci-install-pinned.sh .local/packages/build-31.1 evil goto-chg
+        run: tests/ci-install-pinned.sh .local/packages/build-$EMACS_VERSION evil goto-chg
 
       - name: Report environment
         run: |
@@ -40,7 +44,7 @@ jobs:
           fi
           # Evil is cloned by the previous step; a missing dir means that failed.
           for p in evil goto-chg; do
-            if [ ! -d ".local/packages/build-31.1/$p" ]; then
+            if [ ! -d ".local/packages/build-$EMACS_VERSION/$p" ]; then
               echo "::warning::$p not installed; keybinds and comment tests will skip"
             fi
           done
@@ -67,11 +71,11 @@ jobs:
 
       - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master as of 2026-12-10
         with:
-          version: '31.1'
+          version: ${{ env.EMACS_VERSION }}
 
       - name: Install Evil at the pinned commits
         # Same as the test job: keybinds and comment tests need Evil.
-        run: tests/ci-install-pinned.sh .local/packages/build-31.1 evil goto-chg
+        run: tests/ci-install-pinned.sh .local/packages/build-$EMACS_VERSION evil goto-chg
 
       - name: Install undercover and its dependencies
         # Pinned by SHA like Evil: undercover 0.8.1, dash 2.20.0, shut-up 0.3.3.

@@ -4,11 +4,11 @@
 (require 'cl-lib)
 (require 'dired)
 
-(defconst help-test--root
-  (expand-file-name "../../" (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst help-test--root th-root)
 
 (load (expand-file-name "tests/config-dir.el" help-test--root) nil t)
-(load (expand-file-name "lisp/doom-lib.el" help-test--root) nil t)
+(th-load-core)
 (load (expand-file-name "lisp/lib/help.el" help-test--root) nil t)
 
 (defun help-test--describe (dir)

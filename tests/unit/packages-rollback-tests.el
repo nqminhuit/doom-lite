@@ -1,8 +1,8 @@
 ;;; packages-rollback-tests.el --- `doom rollback' -*- lexical-binding: t; -*-
 
-;; Reuses the bump test harness; adds a state dir and a fake doom-emacs-dir checkout.
+;; Reuses the package test harness; adds a state dir and a fake doom-emacs-dir checkout.
 
-(load (expand-file-name "packages-bump-tests.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(load (expand-file-name "../packages-harness.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 
 (defconst prt-nothing "Nothing to roll back")
 

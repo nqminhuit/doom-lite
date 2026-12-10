@@ -3,8 +3,8 @@
 (require 'ert)
 (require 'cl-lib)
 
-(defconst ef-test-root
-  (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name))))
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(defconst ef-test-root th-root)
 
 (defconst ef-test-builtins
   '(ensure-list always file-name-concat with-environment-variables
