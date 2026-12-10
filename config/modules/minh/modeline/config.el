@@ -5,23 +5,38 @@
 
 ;;; modeline flymake
 
-(defun prot-modeline--flymake-segment ()
-  "Return the Flymake diagnostic counters as a mode line string.
+(defvar-local prot-modeline--flymake-counts nil
+  "Cached (TICK ERRORS WARNINGS NOTES) for the current buffer, or nil if stale.")
 
-Counts every severity in a single pass over `flymake-diagnostics'.  The
-previous implementation called a per-type counter three times, and each
-call collected *all* diagnostics in the buffer before filtering -- three
-full scans of every diagnostic on every redisplay of the selected
-window."
-  (let ((error-sev (flymake--severity :error))
-        (warning-sev (flymake--severity :warning))
-        (note-sev (flymake--severity :note))
-        (errors 0) (warnings 0) (notes 0))
-    (dolist (d (flymake-diagnostics))
-      (let ((sev (flymake--severity (flymake-diagnostic-type d))))
-        (cond ((= sev error-sev) (cl-incf errors))
-              ((= sev warning-sev) (cl-incf warnings))
-              ((= sev note-sev) (cl-incf notes)))))
+(defun prot-modeline--flymake-invalidate (&rest _)
+  (setq prot-modeline--flymake-counts nil))
+
+(defun prot-modeline--flymake-count ()
+  "Return (ERRORS WARNINGS NOTES), recomputed only after a report or an edit.
+Flymake has no end-of-report hook, so `flymake--publish-diagnostics' and
+`flymake-mode-hook' reset the cache; the modified tick covers deleted text,
+whose overlays vanish without a report."
+  (let ((tick (buffer-chars-modified-tick)))
+    (unless (eq (car prot-modeline--flymake-counts) tick)
+      (let ((error-sev (flymake--severity :error))
+            (warning-sev (flymake--severity :warning))
+            (note-sev (flymake--severity :note))
+            (errors 0) (warnings 0) (notes 0))
+        (dolist (d (flymake-diagnostics))
+          (let ((sev (flymake--severity (flymake-diagnostic-type d))))
+            (cond ((= sev error-sev) (cl-incf errors))
+                  ((= sev warning-sev) (cl-incf warnings))
+                  ((= sev note-sev) (cl-incf notes)))))
+        (setq prot-modeline--flymake-counts (list tick errors warnings notes))))
+    (cdr prot-modeline--flymake-counts)))
+
+(with-eval-after-load 'flymake
+  (advice-add 'flymake--publish-diagnostics :after #'prot-modeline--flymake-invalidate)
+  (add-hook 'flymake-mode-hook #'prot-modeline--flymake-invalidate))
+
+(defun prot-modeline--flymake-segment ()
+  "Return the Flymake diagnostic counters as a mode line string."
+  (pcase-let ((`(,errors ,warnings ,notes) (prot-modeline--flymake-count)))
     ;; `concat' treats nil as the empty sequence, so absent counters just
     ;; drop out -- matching the old " []" when nothing is reported.
     (concat " ["
