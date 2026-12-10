@@ -23,6 +23,9 @@
 (defvar +magit-auto-revert 'local)
 (defvar-local magit--default-directory nil)
 (defvar git-commit-mode nil)
+(defvar magit-auto-revert-toplevel nil)
+(defvar +magit--refresh-timer nil)
+(defvar +magit--refresh-buffers nil)
 
 (define-derived-mode magit-mode special-mode "Magit")
 (dolist (m '(magit-status-mode magit-diff-mode magit-stash-mode magit-process-mode
@@ -314,7 +317,6 @@
         (with-current-buffer buf (setq-local +magit--stale-p t))
         (+magit--revert-buffer buf)
         (should (equal (mmt--text buf) "new\n"))
-        (should (= magit-auto-revert-counter 1))
         (should-not (buffer-local-value '+magit--stale-p buf))))))
 
 (ert-deftest mod-magit/revert-buffer-ignores-buffers-outside-the-repo ()
@@ -420,6 +422,210 @@
         (+magit-mark-stale-buffers-h)
         (with-current-buffer hidden (+magit-revert-buffer-maybe-h))
         (should (equal (mmt--text hidden) "new\n"))))))
+
+;;; Per-pass counter and deferred vc refresh
+
+(defvar mmt--repo-roots nil "Temp directories the caching magit stub treats as repositories.")
+(defvar mmt--made nil "Buffers and directories a test created; `mmt--sandbox' removes them.")
+(defvar mmt--refreshed nil "Buffers whose `vc-refresh-state' ran, newest first.")
+
+(defun mmt--cached-repo-buffer-p (buffer)
+  "Like magit: cache BUFFER's toplevel (or `no-repo') against the counter, then compare."
+  (let ((dir (buffer-local-value 'default-directory buffer))
+        (cache magit-auto-revert-toplevel))
+    (unless (and (consp cache) (eql (cdr cache) magit-auto-revert-counter))
+      (setq cache (cons (or (mmt--repo-root-of dir) 'no-repo) magit-auto-revert-counter))
+      (setq magit-auto-revert-toplevel cache))
+    (and (stringp (car cache))
+         (equal (car cache) (mmt--repo-root-of dir)))))
+
+(defun mmt--repo-root-of (dir)
+  (let ((d (expand-file-name dir)))
+    (cl-find-if (lambda (root) (string-prefix-p root d)) mmt--repo-roots)))
+
+(defun mmt--make-dir (name)
+  (let ((dir (file-name-as-directory (make-temp-file name t))))
+    (push dir mmt--made)
+    dir))
+
+(defun mmt--make-repo (name)
+  "A temp directory that the caching stub treats as a repository root."
+  (let ((dir (mmt--make-dir name)))
+    (push dir mmt--repo-roots)
+    dir))
+
+(defun mmt--file-buffer (dir name)
+  "Visit a new file NAME in DIR, marked as under vc, and return its buffer."
+  (let ((file (expand-file-name name dir)))
+    (with-temp-file file (insert "old\n"))
+    (let ((buf (find-file-noselect file)))
+      (push buf mmt--made)
+      (with-current-buffer buf (setq-local vc-mode " Git"))
+      buf)))
+
+(defun mmt--magit-buffer (dir)
+  (let ((buf (mmt--buffer 'magit-status-mode " *mmt-magit*")))
+    (push buf mmt--made)
+    (with-current-buffer buf (setq default-directory dir))
+    buf))
+
+(defun mmt--change-on-disk (buf text)
+  "Write TEXT to BUF's file as if another program saved it."
+  (let ((file (buffer-file-name buf)))
+    (write-region text nil file nil 'silent)
+    (set-file-times file (time-add (current-time) 60))))
+
+(defun mmt--cancel-refresh ()
+  (when (timerp +magit--refresh-timer) (cancel-timer +magit--refresh-timer))
+  (setq +magit--refresh-timer nil +magit--refresh-buffers nil))
+
+(defun mmt--fire-refresh ()
+  "Run the pending idle vc refresh now, if there is one."
+  (when (timerp +magit--refresh-timer)
+    (timer-event-handler +magit--refresh-timer)))
+
+(defmacro mmt--with-visible (visible &rest body)
+  "Run BODY with VISIBLE as the visible buffers; vc refreshes land in `mmt--refreshed'."
+  (declare (indent 1))
+  `(let ((vis ,visible))
+     (cl-letf (((symbol-function 'doom-visible-buffers) (lambda (&rest _) (copy-sequence vis)))
+               ((symbol-function 'magit-auto-revert-repository-buffer-p) #'mmt--cached-repo-buffer-p)
+               ((symbol-function 'vc-refresh-state) (lambda () (push (current-buffer) mmt--refreshed))))
+       ,@body)))
+
+(defmacro mmt--sandbox (&rest body)
+  "Run BODY with fresh magit cache and refresh state; then cancel timers and remove what it made."
+  (declare (indent 0))
+  `(let ((mmt--repo-roots nil) (mmt--made nil) (mmt--refreshed nil)
+         (magit-auto-revert-toplevel nil) (magit-auto-revert-counter 0) (+magit-auto-revert t))
+     (unwind-protect (progn ,@body)
+       (mmt--cancel-refresh)
+       (dolist (x mmt--made)
+         (when (bufferp x)
+           (when (buffer-live-p x)
+             (with-current-buffer x (set-buffer-modified-p nil))
+             (kill-buffer x))))
+       (dolist (x mmt--made)
+         (when (stringp x) (delete-directory x t))))))
+
+(ert-deftest mod-magit/stale-check-not-stuck-after-non-repo-buffer ()
+  (mmt--sandbox
+    ;; Created first so buffer-list order checks the non-repo buffer before the repo ones.
+    (let* ((plain (mmt--file-buffer (mmt--make-dir "mmt-plain") "p.txt"))
+           (repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt"))
+           (b (mmt--file-buffer repo "b.txt"))
+           (magit (mmt--magit-buffer repo)))
+      (mmt--with-visible (list plain a b)
+        (with-current-buffer magit
+          (+magit-mark-stale-buffers-h)
+          (mmt--fire-refresh)
+          (+magit-mark-stale-buffers-h)
+          (mmt--fire-refresh)))
+      (should (= (length mmt--refreshed) 4))
+      (should (= (cl-count a mmt--refreshed) 2))
+      (should (= (cl-count b mmt--refreshed) 2))
+      (should-not (eq (car magit-auto-revert-toplevel) 'no-repo)))))
+
+(ert-deftest mod-magit/post-refresh-primes-once ()
+  (mmt--sandbox
+    (let* ((repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt"))
+           (b (mmt--file-buffer repo "b.txt"))
+           (magit (mmt--magit-buffer repo)))
+      (mmt--with-visible (list a b)
+        (with-current-buffer magit
+          (let ((before magit-auto-revert-counter))
+            (+magit-mark-stale-buffers-h)
+            (should (= (- magit-auto-revert-counter before) 1))))))))
+
+(ert-deftest mod-magit/frame-switch-judges-each-buffer ()
+  (mmt--sandbox
+    (let* ((repo-a (mmt--make-repo "mmt-a"))
+           (repo-b (mmt--make-repo "mmt-b"))
+           (a (mmt--file-buffer repo-a "a.txt"))
+           (b (mmt--file-buffer repo-b "b.txt"))
+           (plain (mmt--buffer 'fundamental-mode)))
+      (push plain mmt--made)
+      (with-current-buffer plain (setq default-directory (mmt--make-dir "mmt-plain")))
+      (mmt--with-visible (list a b)
+        (with-current-buffer plain (+magit-mark-stale-buffers-h))
+        (mmt--fire-refresh))
+      (should (= (length mmt--refreshed) 2))
+      (should (memq a mmt--refreshed))
+      (should (memq b mmt--refreshed)))))
+
+(ert-deftest mod-magit/vc-refresh-is-deferred ()
+  (mmt--sandbox
+    (let* ((repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt"))
+           (b (mmt--file-buffer repo "b.txt"))
+           (magit (mmt--magit-buffer repo)))
+      (mmt--with-visible (list a b)
+        (with-current-buffer magit (+magit-mark-stale-buffers-h))
+        (should-not mmt--refreshed)
+        (should (timerp +magit--refresh-timer))
+        (mmt--fire-refresh)
+        (should (= (length mmt--refreshed) 2))
+        (should (memq a mmt--refreshed))
+        (should (memq b mmt--refreshed))))))
+
+(ert-deftest mod-magit/vc-refresh-merges-passes ()
+  (mmt--sandbox
+    (let* ((repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt"))
+           (b (mmt--file-buffer repo "b.txt"))
+           (magit (mmt--magit-buffer repo)))
+      (mmt--with-visible (list a b)
+        (with-current-buffer magit
+          (+magit-mark-stale-buffers-h)
+          (let ((first +magit--refresh-timer))
+            (+magit-mark-stale-buffers-h)
+            (should (timerp +magit--refresh-timer))
+            (should-not (eq first +magit--refresh-timer))
+            (should-not (memq first timer-idle-list))
+            (should (memq +magit--refresh-timer timer-idle-list))))
+        (mmt--fire-refresh)
+        (should (= (length mmt--refreshed) 2))
+        (should (memq a mmt--refreshed))
+        (should (memq b mmt--refreshed))))))
+
+(ert-deftest mod-magit/vc-refresh-skips-dead-buffers ()
+  (mmt--sandbox
+    (let* ((repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt"))
+           (b (mmt--file-buffer repo "b.txt"))
+           (magit (mmt--magit-buffer repo)))
+      (mmt--with-visible (list a b)
+        (with-current-buffer magit (+magit-mark-stale-buffers-h))
+        (kill-buffer b)
+        (mmt--fire-refresh)
+        (should (equal mmt--refreshed (list a)))))))
+
+(ert-deftest mod-magit/stale-buffer-reverted-immediately ()
+  (mmt--sandbox
+    (let* ((repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt"))
+           (magit (mmt--magit-buffer repo)))
+      (mmt--change-on-disk a "new\n")
+      (mmt--with-visible (list a)
+        (with-current-buffer magit (+magit-mark-stale-buffers-h))
+        (should (equal (mmt--text a) "new\n"))
+        (should (timerp +magit--refresh-timer))
+        (should-not mmt--refreshed)))))
+
+(ert-deftest mod-magit/revert-maybe-bumps-counter ()
+  (mmt--sandbox
+    (let* ((repo (mmt--make-repo "mmt-repo"))
+           (a (mmt--file-buffer repo "a.txt")))
+      (mmt--with-visible nil
+        (with-current-buffer a
+          (setq-local +magit--stale-p t)
+          (let ((before magit-auto-revert-counter))
+            (+magit-revert-buffer-maybe-h)
+            (should (= (- magit-auto-revert-counter before) 1))
+            (should-not +magit--stale-p)
+            (should (equal mmt--refreshed (list a)))))))))
 
 ;;; Quitting
 
