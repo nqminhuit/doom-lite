@@ -47,7 +47,9 @@ uses a series of simple heuristics to diagnose common issues on your system.
 Issues that could intefere with Doom Emacs.
 
 Doom modules may optionally have a doctor.el file to run their own heuristics
-in."
+in.
+
+Exits with status 1 if any errors were found (warnings alone exit 0)."
   :benchmark nil
   (print! "The doctor will see you now...\n")
 
@@ -319,6 +321,8 @@ in."
                      (length (car msg)) (nth 1 msg)))))
   (unless (or doom-doctor--errors doom-doctor--warnings)
     (success! "Everything seems fine, happy Emacs'ing!"))
+  ;; `exit!' throws, so the code must be set rather than let-bound.
+  (setq doom-cli-pager-exit-code (if doom-doctor--errors 1 0))
   (exit! :pager? "+G"))
 
 

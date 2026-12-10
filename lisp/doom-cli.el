@@ -175,6 +175,9 @@ If nil, falls back to less."
 Only applies if (exit! :pager) or (exit! :pager?) are called."
   :type 'float)
 
+(defvar doom-cli-pager-exit-code 0
+  "Exit status of the shell after a pager exit command (:pager, :pager?).")
+
 (defvar doom-cli-exit-code 255
   "The exit code used last time `exit!' was called.")
 
@@ -833,14 +836,16 @@ executable context."
                           normflag)))
               (doom-cli-context-put
                context key
-               (let ((value (seq-take args arity)))
+               (let* (;; --flag=VALUE supplies the first argument itself.
+                      (taken (if explicit-arg (max 0 (1- arity)) arity))
+                      (value (seq-take args taken)))
                  (when explicit-arg
                    (push explicit-arg value))
                  (when (/= (length value) arity)
                    (signal 'doom-cli-wrong-number-of-arguments-error
                            (list (doom-cli--command context)
                                  fullflag value arity arity)))
-                 (setq args  (seq-drop args arity)
+                 (setq args  (seq-drop args taken)
                        value (apply #'doom-cli-option-validate option value))
                  (cond ((doom-cli-option-flag-p option)
                         (if (string-prefix-p "--no-" fullflag) :no :yes))
@@ -1329,7 +1334,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
 
           ((or (doom-cli-context-pipe-p context :out t)
                (equal pager ""))
-           (doom-cli--exit 0 context))
+           (doom-cli--exit doom-cli-pager-exit-code context))
 
           ((let ((tmpfile (doom-cli--output-file 'output context))
                  (coding-system-for-write 'utf-8))
@@ -1339,7 +1344,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
                (with-temp-file tmpfile
                  (insert-buffer-substring (doom-cli-context-stdout context))))
              (doom-cli--restart
-              (format "%s <%s; rm -f%s %s"
+              (format "%s <%s; rm -f%s %s; exit %d"
                       (or pager
                           (format "less %s"
                                   (combine-and-quote-strings
@@ -1347,7 +1352,8 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
                                            (or (delq nil args) '("+g"))))))
                       (shell-quote-argument tmpfile)
                       (if init-file-debug "v" "")
-                      (shell-quote-argument tmpfile))
+                      (shell-quote-argument tmpfile)
+                      doom-cli-pager-exit-code)
               context))))))
 
 (defun doom-cli--exit-pager-maybe (args context)
@@ -1364,7 +1370,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
                    (count-lines (point-min) (point-max)))))
              threshold)
          (cons :pager args)
-       0))
+       doom-cli-pager-exit-code))
    context))
 
 ;; (defun doom-cli--exit-editor (args context))  ; TODO: Launch $EDITOR
@@ -1419,7 +1425,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
 (cl-defmethod doom-cli-handle-error (_context (_type (eql 'user-error)) data)
   (print! (red "Error: %s") (car data))
   (print! "\nAborting...")
-  3)
+  1)
 
 (cl-defmethod doom-cli-handle-error (context (type (eql 'doom-cli-wrong-number-of-arguments-error)) data)
   (pcase-let ((`(,command ,flag ,args ,min ,max) data))
@@ -1436,13 +1442,13 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
             (length args))
     (doom-cli-call `(:help "--synopsis" "--postamble" ,@(cdr (doom-cli--command context)))
                    context (cons type data))
-    5))
+    6))
 
 (cl-defmethod doom-cli-handle-error (context (type (eql 'doom-cli-unrecognized-option-error)) data)
   (print! (red "Error: unknown option %s") (car data))
   (doom-cli-call `(:help "--synopsis" "--postamble" ,@(cdr (doom-cli--command context)))
                  context (cons type data))
-  5)
+  6)
 
 (cl-defmethod doom-cli-handle-error (context (type (eql 'doom-cli-invalid-option-error)) data)
   (pcase-let ((`(,_types ,option ,value ,errors) data))
@@ -1453,7 +1459,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
     (dolist (err errors) (print! (item "%s." (fill err))))
     (doom-cli-call `(:help "--postamble" ,@(cdr (doom-cli--command context)))
                    context (cons type data))
-    5))
+    6))
 
 (cl-defmethod doom-cli-handle-error (context (type (eql 'doom-cli-command-not-found-error)) data)
   (let* ((command data)
@@ -1467,7 +1473,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
            (print! (red "Error: a subcommand is required"))
            (doom-cli-call `(:help "--subcommands" "--postamble" ,@(cdr command))
                           context (cons type data))))
-    4))
+    5))
 
 (cl-defmethod doom-cli-handle-error (_context (type (eql 'doom-cli-invalid-prefix-error)) data)
   (let ((prefix (car data)))
@@ -1477,7 +1483,7 @@ ARGS are options passed to less. If DOOMPAGER is set, ARGS are ignored."
                                   return (car (doom-cli-command cli)))))
         (print! "Did you mean %S?" suggested)
       (print! "There are no commands defined under %S." prefix))
-    4))
+    2))
 
 
 ;;; ** DSL
@@ -1911,8 +1917,8 @@ errors to `doom-cli-error-file')."
                      (run-hook-with-args 'doom-cli-after-run-functions context result))
                    0)
                ((doom-cli-error user-error)
-                (doom-cli-handle-error context (car e) (cdr e))
-                2)
+                (let ((code (doom-cli-handle-error context (car e) (cdr e))))
+                  (if (integerp code) code 2)))
                ((debug error)
                 (signal (car e) (cdr e)))))
            context))))))
