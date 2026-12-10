@@ -723,11 +723,15 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
 ;;; gis command layer: progress filter, finish reporting and running commands
 
 (defmacro minh-tests--capture-messages (var &rest body)
-  "Run BODY, collecting the formatted `message' calls into VAR, in order."
+  "Run BODY, collecting the formatted `message' calls into VAR, in order.
+Byte-compiler warnings are dropped: coverage instrumentation compiles the sentinels mid-run."
   (declare (indent 1))
   `(let ((,var nil))
      (cl-letf (((symbol-function 'message)
-                (lambda (fmt &rest args) (push (apply #'format fmt args) ,var) nil)))
+                (lambda (fmt &rest args)
+                  (let ((text (apply #'format fmt args)))
+                    (unless (string-prefix-p " Warning: " text) (push text ,var)))
+                  nil)))
        ,@body)
      (setq ,var (nreverse ,var))))
 
@@ -862,6 +866,7 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                      (gis--call-gis-shell "exit 3" "rm")
                      (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
                    '("gis rm..." "gis rm failed (status 3)")))))
+
 ;;; utils, auto-modes, pulsar, flymake and real-buffer config
 
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
