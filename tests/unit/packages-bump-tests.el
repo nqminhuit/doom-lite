@@ -262,7 +262,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
         (should (equal (pbt--pin 'a) new))
         (should (equal (pbt--pin 'one) pbt-old))
         (should (equal (pbt--pin 'two) pbt-old))
-        (should (string-match-p "Could not resolve shared.*not a literal" (pbt--output)))
+        (should (string-match-p "Could not resolve shared.*not the literal" (pbt--output)))
         (should (equal (pbt--slurp pbt--user-file) user-before))
         (should-not (equal (pbt--slurp pbt--module-file) before))
         (should (string-match-p (format "\"%s\"" pbt-old) (pbt--slurp pbt--module-file)))))))
