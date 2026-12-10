@@ -157,16 +157,160 @@
 (ert-deftest pb-test-falls-back-to-a-full-fetch ()
   (pb-test--with-env
     (let ((a (pb-test--package 'a))
-          (git (symbol-function 'doom-packages--git)))
+          (git-async (symbol-function 'doom-packages--git-async)))
       (setq doom-packages (list a))
-      (cl-letf (((symbol-function 'doom-packages--git)
-                 (lambda (dir &rest args)
+      (cl-letf (((symbol-function 'doom-packages--git-async)
+                 (lambda (dir args callback)
                    (if (member "--depth" args)
-                       (cons 1 "no shallow fetch by sha")
-                     (apply git dir args)))))
+                       (funcall callback (cons 128 "shallow fetch refused"))
+                     (funcall git-async dir args callback)))))
         (doom-packages-ensure))
       (should (equal doom-packages--full-fetches '("a")))
       (should (equal (pb-test--head "a") (plist-get (cdr a) :pin))))))
+
+
+;;; Job pool and parallel checkout
+
+(defun pb-test--spawn (finish seconds value)
+  "Start a process that sleeps SECONDS under the pool; FINISH gets VALUE when it exits."
+  (let ((proc (make-process
+               :name "pb-test-job" :noquery t :connection-type 'pipe
+               :command (list "sh" "-c" (format "sleep %s" seconds))
+               :sentinel (lambda (p _event)
+                           (unless (process-live-p p)
+                             (funcall finish value))))))
+    (push proc doom-packages--pool-procs)
+    proc))
+
+(defun pb-test--signal-message (thunk)
+  "The message of the error THUNK signals."
+  (error-message-string (should-error (funcall thunk) :type 'error)))
+
+(ert-deftest pb-test-pool-results-in-job-order ()
+  (let (finished)
+    (should (equal (doom-packages--run-pool
+                    '(0 1 2 3 4)
+                    (lambda (i finish)
+                      (pb-test--spawn (lambda (v) (push v finished) (funcall finish v))
+                                      (* 0.05 (- 5 i)) (* 10 i))))
+                   '((0 . 0) (1 . 10) (2 . 20) (3 . 30) (4 . 40))))
+    ;; The slowest job is first in the input, so it finishes last.
+    (should (equal (reverse finished) '(40 30 20 10 0)))))
+
+(ert-deftest pb-test-pool-respects-limit ()
+  (let ((active 0) (peak 0))
+    (let ((results (doom-packages--run-pool
+                    '(1 2 3 4 5 6)
+                    (lambda (job finish)
+                      (cl-incf active)
+                      (setq peak (max peak active))
+                      (pb-test--spawn (lambda (v) (cl-decf active) (funcall finish v)) 0.05 job))
+                    :limit 2)))
+      (should (= 6 (length results)))
+      (should (= 2 peak)))))
+
+(ert-deftest pb-test-pool-ready-gate ()
+  (let ((events nil) (a-done nil))
+    (doom-packages--run-pool
+     '(a b c)
+     (lambda (job finish)
+       (push (cons 'start job) events)
+       (pb-test--spawn finish (if (eq job 'a) 0.2 0.01) job))
+     :ready (lambda (job) (or (not (eq job 'c)) a-done))
+     :on-done (lambda (job result)
+                (push (cons 'done job) events)
+                (when (eq job 'a) (setq a-done t))
+                result))
+    (let ((ordered (reverse events)))
+      (should (member '(start . c) ordered))
+      (should (< (cl-position '(done . a) ordered :test #'equal)
+                 (cl-position '(start . c) ordered :test #'equal))))))
+
+(ert-deftest pb-test-pool-stop-skips-later-jobs ()
+  (let (started)
+    (should (equal (doom-packages--run-pool
+                    '(1 2 3 4 5)
+                    (lambda (job finish)
+                      (push job started)
+                      (pb-test--spawn finish 0.02 (* 10 job)))
+                    :limit 1
+                    :stop (lambda (result) (= result 20)))
+                   '((1 . 10) (2 . 20))))
+    (should (equal (reverse started) '(1 2)))))
+
+(ert-deftest pb-test-pool-error-waits-for-running-jobs ()
+  (let (started slow slow-done live-at-signal)
+    (let ((msg (condition-case err
+                   (progn
+                     (doom-packages--run-pool
+                      '(1 2 3)
+                      (lambda (job finish)
+                        (push job started)
+                        (if (= job 2)
+                            (setq slow (pb-test--spawn (lambda (v)
+                                                         (setq slow-done t)
+                                                         (funcall finish v))
+                                                       0.3 job))
+                          (pb-test--spawn finish 0.02 job)))
+                      :limit 2
+                      :on-done (lambda (job result)
+                                 (when (= job 1) (error "boom"))
+                                 result))
+                     nil)
+                 (error (setq live-at-signal (and slow (process-live-p slow)))
+                        (error-message-string err)))))
+      (should (equal msg "boom"))
+      (should slow-done)
+      (should-not live-at-signal)
+      (should (equal (reverse started) '(1 2))))))
+
+(ert-deftest pb-test-pool-watchdog-lost-job ()
+  (let ((start (float-time)))
+    (should (string-match-p "lost a job"
+                            (pb-test--signal-message
+                             (lambda () (doom-packages--run-pool '(1) (lambda (_job _finish) nil))))))
+    (should (< (- (float-time) start) 5))))
+
+(ert-deftest pb-test-pool-unmet-dependencies ()
+  (should (string-match-p "unmet dependencies"
+                          (pb-test--signal-message
+                           (lambda ()
+                             (doom-packages--run-pool
+                              '(1)
+                              (lambda (_job _finish) (error "started"))
+                              :ready (lambda (_job) nil)))))))
+
+(ert-deftest pb-test-checkout-continuation-error-fails-cleanly ()
+  (pb-test--with-env
+    (let ((x (pb-test--package 'x))
+          (calls 0)
+          (head (symbol-function 'doom-packages--head)))
+      (setq doom-packages (list x))
+      (cl-letf (((symbol-function 'doom-packages--head)
+                 (lambda (dir)
+                   (cl-incf calls)
+                   ;; The first call precedes the clone; a later call with a .git is the post-checkout verify.
+                   (when (and (> calls 1) (file-directory-p (expand-file-name ".git" dir)))
+                     (error "verify exploded"))
+                   (funcall head dir))))
+        (should (string-match-p
+                 "verify exploded"
+                 (pb-test--signal-message
+                  (lambda () (with-timeout (60 (error "hung")) (doom-packages-update)))))))
+      (should (> calls 1))
+      (should-not (file-exists-p (doom-packages--repos-dir "x"))))))
+
+(ert-deftest pb-test-update-reports-first-failure-in-repo-order ()
+  (pb-test--with-env
+    (setq doom-packages
+          (list (pb-test--decl 'a "3333333333333333333333333333333333333333")
+                (pb-test--decl 'b "4444444444444444444444444444444444444444")))
+    (pb-test--commit "o/a" (pb-test--lib 'a))
+    (pb-test--commit "o/b" (pb-test--lib 'b))
+    (let ((msg (pb-test--signal-message #'doom-packages-update)))
+      (should (string-match-p "\\ba\\b" msg)))
+    (should (string-match-p "3333" doom-packages--last-failure))
+    (should-not (string-match-p "4444" doom-packages--last-failure))))
 
 
 ;;; Stage 1: before any network access

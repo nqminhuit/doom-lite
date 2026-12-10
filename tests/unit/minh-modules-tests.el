@@ -378,4 +378,51 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
     (should (string-match-p "echo a" command))
     (should-not (string-match-p "echo b" command))))
 
+;;; modeline flymake counts
+
+(require 'flymake)
+(load (expand-file-name "modeline/config.el" minh-tests--modules) nil t)
+
+(defun minh-tests--flymake-diags (types)
+  "One flymake diagnostic in the current buffer per severity in TYPES."
+  (mapcar (lambda (type) (flymake-make-diagnostic (current-buffer) 1 2 type "x")) types))
+
+(ert-deftest minh-modeline/flymake-count-cached-until-report ()
+  (with-temp-buffer
+    (insert "abc")
+    (let ((diags (minh-tests--flymake-diags '(:error :warning)))
+          (calls 0))
+      (cl-letf (((symbol-function 'flymake-diagnostics)
+                 (lambda (&rest _) (cl-incf calls) diags)))
+        (prot-modeline--flymake-count)
+        (prot-modeline--flymake-count)
+        (should (= calls 1))
+        (prot-modeline--flymake-invalidate)
+        (prot-modeline--flymake-count)
+        (should (= calls 2))))))
+
+(ert-deftest minh-modeline/flymake-count-recounts-after-edit ()
+  (with-temp-buffer
+    (insert "abc")
+    (let ((diags (minh-tests--flymake-diags '(:error)))
+          (calls 0))
+      (cl-letf (((symbol-function 'flymake-diagnostics)
+                 (lambda (&rest _) (cl-incf calls) diags)))
+        (prot-modeline--flymake-count)
+        (insert "d")
+        (prot-modeline--flymake-count)
+        (should (= calls 2))))))
+
+(ert-deftest minh-modeline/flymake-count-values ()
+  (with-temp-buffer
+    (insert "abc")
+    (let ((diags (minh-tests--flymake-diags '(:error :error :warning :note :note :note))))
+      (cl-letf (((symbol-function 'flymake-diagnostics) (lambda (&rest _) diags)))
+        (should (equal (prot-modeline--flymake-count) '(2 1 3)))
+        (should (equal (substring-no-properties (prot-modeline--flymake-segment)) " [2 1 3]"))))))
+
+(ert-deftest minh-modeline/flymake-invalidate-registered ()
+  (should (advice-member-p #'prot-modeline--flymake-invalidate 'flymake--publish-diagnostics))
+  (should (memq #'prot-modeline--flymake-invalidate flymake-mode-hook)))
+
 ;;; minh-modules-tests.el ends here
