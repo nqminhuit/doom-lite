@@ -224,54 +224,185 @@ Returns (STATUS . OUTPUT)."
           (doom-log "packages:git: git %s -> %s" (string-join args " ") status)
           (cons status (string-trim-right (buffer-string))))))))
 
-(defun doom-packages--git! (package dir &rest args)
-  "Like `doom-packages--git', but signal an error naming PACKAGE if git fails."
-  (let ((result (apply #'doom-packages--git dir args)))
-    (unless (zerop (car result))
-      (setq doom-packages--last-failure
-            (format "$ git %s\n%s" (string-join args " ") (cdr result)))
-      (doom-packages--error package "git %s failed" (car args)))
-    (cdr result)))
-
 (defun doom-packages--head (dir)
   (when (file-directory-p (file-name-concat dir ".git"))
     (let ((result (doom-packages--git dir "rev-parse" "HEAD")))
       (and (zerop (car result)) (downcase (cdr result))))))
 
-(defun doom-packages--checkout (repo plist)
-  "Bring REPO's checkout to its pin. Return the old HEAD (or t if newly cloned), or nil if unchanged."
+(defconst doom-packages--pool-jobs 8
+  "How many child processes `doom-packages--run-pool' runs at once by default.")
+
+(defconst doom-packages--pool-grace 0.5
+  "Seconds the pool waits with no live process before deciding a job was lost.")
+
+(defvar doom-packages--pool-procs nil
+  "Processes started under `doom-packages--run-pool', killed if the pool is aborted.")
+
+(defun doom-packages--run-pool (jobs start &rest keys)
+  "Run JOBS through a bounded pool; return ((JOB . RESULT) ...) in JOBS order.
+START is called as (START JOB FINISH) and must call FINISH once with the job's
+result, usually from a process sentinel; sentinels must stay thin, because
+continuations (:on-done, later starts) only run from this wait loop. Processes
+a job starts should be pushed onto `doom-packages--pool-procs'.
+KEYS: :limit is the concurrency (default `doom-packages--pool-jobs'); :ready is
+\(READY JOB), true once JOB may start (default always); :on-done is
+\(ON-DONE JOB RESULT), whose value replaces RESULT; :stop is (STOP RESULT), true
+to start no more jobs; :cleanup is (CLEANUP JOB), run for each unfinished job if
+the pool is aborted. Jobs that never started are left out of the result. An
+error from START or :on-done stops new jobs, lets running ones finish, then is
+re-signaled."
+  (let* ((limit (or (plist-get keys :limit) doom-packages--pool-jobs))
+         (ready (plist-get keys :ready))
+         (on-done (plist-get keys :on-done))
+         (stop (plist-get keys :stop))
+         (cleanup (plist-get keys :cleanup))
+         (all (cl-loop for job in jobs for i from 0 collect (cons i job)))
+         (pending (copy-sequence all))
+         (results (make-hash-table))
+         (unfinished nil)
+         (doom-packages--pool-procs nil)
+         (running 0)
+         (ok nil)
+         (idle-since nil)
+         completed held)
+    (unwind-protect
+        (progn
+          (while (or completed (> running 0) pending)
+            (dolist (entry (prog1 (nreverse completed) (setq completed nil)))
+              (cl-decf running)
+              (setq unfinished (delq (assq (car entry) all) unfinished))
+              (condition-case err
+                  (let* ((job (cdr (assq (car entry) all)))
+                         (result (if on-done (funcall on-done job (cdr entry)) (cdr entry))))
+                    (puthash (car entry) result results)
+                    (when (and stop (funcall stop result)) (setq pending nil)))
+                (error (setq held err pending nil))))
+            (while (and pending (not held) (< running limit)
+                        (when-let* ((entry (cl-find-if (lambda (e) (or (null ready) (funcall ready (cdr e))))
+                                                       pending)))
+                          (setq pending (delq entry pending))
+                          (cl-incf running)
+                          (push entry unfinished)
+                          (condition-case err
+                              (let ((fired nil))
+                                (funcall start (cdr entry)
+                                         (lambda (result)
+                                           (unless fired
+                                             (setq fired t)
+                                             (push (cons (car entry) result) completed)))))
+                            (error (cl-decf running)
+                                   (setq unfinished (delq entry unfinished)
+                                         held err pending nil)))
+                          t)))
+            (cond (completed)
+                  ((> running 0)
+                   (accept-process-output nil 0.05)
+                   ;; No live process and nothing completed: a callback died in a sentinel.
+                   (if (or completed (cl-some #'process-live-p doom-packages--pool-procs))
+                       (setq idle-since nil)
+                     (setq idle-since (or idle-since (float-time)))
+                     (when (> (- (float-time) idle-since) doom-packages--pool-grace)
+                       (setq held (list 'error "Package job pool lost a job (a callback failed)")
+                             pending nil
+                             running 0))))
+                  (pending (setq held (list 'error "Package job pool is stuck: unmet dependencies")
+                                 pending nil))))
+          (when held (signal (car held) (cdr held)))
+          (setq ok t))
+      (unless ok
+        (dolist (proc doom-packages--pool-procs)
+          (when (process-live-p proc) (delete-process proc)))
+        (when cleanup
+          (dolist (entry unfinished) (ignore-errors (funcall cleanup (cdr entry)))))))
+    (cl-loop for (i . job) in all
+             for r = (gethash i results 'none)
+             unless (eq r 'none) collect (cons job r))))
+
+(defun doom-packages--git-async (dir args callback)
+  "Run git ARGS in DIR like `doom-packages--git', without blocking.
+Calls CALLBACK with (STATUS . OUTPUT) from the sentinel; keep it thin."
+  (let ((default-directory (file-name-as-directory dir))
+        (buf (generate-new-buffer " *doom-git*")))
+    (doom-packages--with-git-env
+      (push (make-process
+             :name "doom-git" :buffer buf :noquery t :connection-type 'pipe
+             :command (cons "git" args)
+             :sentinel (lambda (proc _event)
+                         (unless (process-live-p proc)
+                           (let ((status (process-exit-status proc))
+                                 (output (with-current-buffer buf (string-trim-right (buffer-string)))))
+                             (kill-buffer buf)
+                             (doom-log "packages:git: git %s -> %s" (string-join args " ") status)
+                             (funcall callback (cons status output))))))
+            doom-packages--pool-procs))))
+
+(defun doom-packages--error-data (package fmt &rest args)
+  "The error data `doom-packages--error' would signal, as (SYMBOL . DATA)."
+  (condition-case err (apply #'doom-packages--error package fmt args) (error err)))
+
+(defun doom-packages--checkout (repo plist finish)
+  "Start bringing REPO's checkout to its pin; the steps run as async git jobs.
+Calls FINISH with (ok OLD FULL-FETCH-P), OLD being the old HEAD, t if newly
+cloned or nil if unchanged, or with (error ERR . LAST-FAILURE)."
   (let* ((dir (doom-packages--repos-dir repo))
          (pin (plist-get plist :pin))
          (package (car (plist-get plist :packages)))
          (remote (plist-get plist :remote))
          (head (doom-packages--head dir))
-         done)
-    (unless (equal head pin)
-      (unwind-protect
-          (progn
-            (unless head
-              (when (file-exists-p dir) (delete-directory dir t))
-              (make-directory dir t)
-              (doom-packages--git! package dir "init" doom-packages--quiet)
-              (doom-packages--git! package dir "remote" "add" doom-packages--remote remote))
-            (when head
-              (doom-packages--git! package dir "remote" "set-url" doom-packages--remote remote))
-            (unless (and (zerop (car (doom-packages--git dir "fetch" doom-packages--quiet "--depth" "1"
-                                                         "--no-tags" doom-packages--remote pin)))
-                         (zerop (car (doom-packages--git dir "checkout" doom-packages--quiet "--detach"
-                                                         "FETCH_HEAD"))))
-              (cl-pushnew repo doom-packages--full-fetches :test #'equal)
-              (doom-packages--git! package dir "fetch" doom-packages--quiet doom-packages--remote)
-              (doom-packages--git! package dir "checkout" doom-packages--quiet "--detach" pin))
-            (let ((actual (doom-packages--head dir)))
-              (unless (equal actual pin)
-                (doom-packages--error package "repos/%s is at %s after checkout, not its pin %s"
-                                      repo actual pin)))
-            (setq done t)
-            (or head t))
-        ;; Never leave a half-made clone behind; later syncs would trust it.
-        (unless (or done head)
-          (ignore-errors (delete-directory dir t)))))))
+         full)
+    (cl-labels
+        ((ok (value) (funcall finish (list 'ok value full)))
+         (fail (err &optional output)
+           ;; Never leave a half-made clone behind; later syncs would trust it.
+           (unless head (ignore-errors (delete-directory dir t)))
+           (funcall finish (cons 'error (cons err output))))
+         ;; Sentinels swallow errors, which would leave the pool waiting forever: route them to FAIL.
+         (guarded (fn)
+           (lambda (result)
+             (condition-case err (funcall fn result) (error (fail err)))))
+         (git! (args next)
+           (doom-packages--git-async
+            dir args
+            (guarded
+             (lambda (result)
+               (if (zerop (car result))
+                   (funcall next)
+                 (fail (doom-packages--error-data package "git %s failed" (car args))
+                       (format "$ git %s\n%s" (string-join args " ") (cdr result))))))))
+         (verify ()
+           (let ((actual (doom-packages--head dir)))
+             (if (equal actual pin)
+                 (ok (or head t))
+               (fail (doom-packages--error-data
+                      package "repos/%s is at %s after checkout, not its pin %s" repo actual pin)))))
+         (full-fetch ()
+           (setq full t)
+           (git! (list "fetch" doom-packages--quiet doom-packages--remote)
+                 (lambda ()
+                   (git! (list "checkout" doom-packages--quiet "--detach" pin) #'verify))))
+         (shallow ()
+           (doom-packages--git-async
+            dir (list "fetch" doom-packages--quiet "--depth" "1" "--no-tags" doom-packages--remote pin)
+            (guarded
+             (lambda (fetched)
+               (if (not (zerop (car fetched)))
+                   (full-fetch)
+                 (doom-packages--git-async
+                  dir (list "checkout" doom-packages--quiet "--detach" "FETCH_HEAD")
+                  (guarded
+                   (lambda (checked) (if (zerop (car checked)) (verify) (full-fetch)))))))))))
+      (if (equal head pin)
+          (ok nil)
+        (condition-case err
+            (progn
+              (unless head
+                (when (file-exists-p dir) (delete-directory dir t))
+                (make-directory dir t))
+              (cond (head (git! (list "remote" "set-url" doom-packages--remote remote) #'shallow))
+                    (t (git! (list "init" doom-packages--quiet)
+                             (lambda ()
+                               (git! (list "remote" "add" doom-packages--remote remote) #'shallow))))))
+          (error (fail err)))))))
 
 
 ;;; ** Files, dependencies and build
@@ -433,8 +564,12 @@ Returns ((PACKAGE :files FILES :deps DEPS) ...) in build order."
       (make-directory (file-name-directory dest) t)
       (make-symbolic-link (car file) dest))))
 
-(defun doom-packages--byte-compile (package load-dirs)
-  "Byte-compile PACKAGE's build dir in a clean child Emacs. Return the files that failed."
+(defconst doom-packages--build-jobs (max 1 (min 8 (num-processors)))
+  "How many packages `doom-packages-ensure' byte-compiles at once.")
+
+(defun doom-packages--compile-async (package load-dirs finish)
+  "Start byte-compiling PACKAGE's build dir in a clean child Emacs.
+Calls FINISH with (STATUS . OUTPUT) from the sentinel."
   (let* ((dir (doom-packages--build-dir package))
          (form `(progn
                   (setq load-path (append ',load-dirs load-path)
@@ -449,29 +584,40 @@ Returns ((PACKAGE :files FILES :deps DEPS) ...) in build order."
                     (kill-emacs (if failed 1 0)))))
          (print-length nil)
          (print-level nil)
-         (status nil)
-         (output (with-temp-buffer
-                   (setq status (call-process (expand-file-name invocation-name invocation-directory)
-                                              nil t nil "--batch" "-Q" "--eval" (prin1-to-string form)))
-                   (buffer-string)))
-         failed)
-    (doom-log "packages:compile: %s\n%s" package output)
+         (buf (generate-new-buffer " *doom-compile*")))
+    (push (make-process
+           :name "doom-compile" :buffer buf :noquery t :connection-type 'pipe
+           :command (list (expand-file-name invocation-name invocation-directory)
+                          "--batch" "-Q" "--eval" (prin1-to-string form))
+           :sentinel (lambda (proc _event)
+                       (unless (process-live-p proc)
+                         (let ((output (with-current-buffer buf (buffer-string))))
+                           (kill-buffer buf)
+                           (funcall finish (cons (process-exit-status proc) output))))))
+          doom-packages--pool-procs)))
+
+(defun doom-packages--compile-failures (package status output)
+  "The files a compile child reported as failed (all of PACKAGE if it died silently)."
+  (doom-log "packages:compile: %s\n%s" package output)
+  (let (failed)
     (dolist (line (split-string output "\n" t))
       (when (string-prefix-p doom-packages--failed-marker line)
         (push (substring line (length doom-packages--failed-marker)) failed)))
     ;; The child died before reporting (e.g. it could not start): count the whole package.
     (when (and (not failed) (not (eql status 0)))
-      (push dir failed))
-    (when failed
-      (print! (error "%s: failed to byte-compile %d file(s)") package (length failed))
-      (print-group!
-        (dolist (file (nreverse (copy-sequence failed)))
-          (print! (item "%s") (file-relative-name file dir)))
-        (dolist (line (seq-take (seq-filter (lambda (l) (string-match-p "[Ee]rror" l))
-                                            (split-string output "\n" t))
-                                8))
-          (print! "%s" line))))
+      (push (doom-packages--build-dir package) failed))
     (nreverse failed)))
+
+(defun doom-packages--report-compile (package failed output)
+  (let ((dir (doom-packages--build-dir package)))
+    (print! (error "%s: failed to byte-compile %d file(s)") package (length failed))
+    (print-group!
+      (dolist (file failed)
+        (print! (item "%s") (file-relative-name file dir)))
+      (dolist (line (seq-take (seq-filter (lambda (l) (string-match-p "[Ee]rror" l))
+                                          (split-string output "\n" t))
+                              8))
+        (print! "%s" line)))))
 
 (define-advice loaddefs-generate--parse-file (:around (fn &rest args) inhibit-emacs-lisp-mode)
   "Don't run `emacs-lisp-mode-hook' while scraping files.
@@ -493,20 +639,38 @@ Some packages add hooks to it from their autoloads that load their dependencies.
     (quiet! (loaddefs-generate (doom-packages--build-dir package)
                                (doom-packages--autoloads-file package)))))
 
-(defun doom-packages--build (package files load-dirs recipe)
-  "Recreate PACKAGE's build dir from FILES and build it. Return the files that failed to compile."
+(defun doom-packages--build-start (package files load-dirs recipe finish)
+  "Recreate PACKAGE's build dir from FILES and start compiling it.
+Calls FINISH with (STATUS . OUTPUT), or (0 . \"\") if the recipe has no :compile."
   (let ((dir (doom-packages--build-dir package)))
     (delete-directory dir t)
     (make-directory dir t)
     (doom-packages--link-files dir files)
-    (let ((failed (when (plist-get recipe :compile)
-                    (doom-packages--byte-compile package (cons dir load-dirs)))))
-      (condition-case-unless-debug err
-          (doom-packages--generate-autoloads package)
-        (error
-         (print! (error "%s: failed to generate autoloads: %s") package (error-message-string err))
-         (push (doom-packages--autoloads-file package) failed)))
-      failed)))
+    (if (plist-get recipe :compile)
+        (doom-packages--compile-async package (cons dir load-dirs) finish)
+      (funcall finish (cons 0 "")))))
+
+(defun doom-packages--build-finish (package status output)
+  "Second half of a build, in the parent: write PACKAGE's autoloads.
+Returns (:failed FILES :output OUTPUT :autoloads-error MESSAGE-OR-NIL), FILES being
+the files that failed to compile or generate."
+  (let ((failed (doom-packages--compile-failures package status output))
+        autoloads-error)
+    (condition-case-unless-debug err
+        (doom-packages--generate-autoloads package)
+      (error
+       (setq autoloads-error (error-message-string err))
+       (push (doom-packages--autoloads-file package) failed)))
+    (list :failed failed :output output :autoloads-error autoloads-error)))
+
+(defun doom-packages--report-build (package result)
+  "Print what happened while building PACKAGE, from `doom-packages--build-finish'."
+  (let* ((failed (plist-get result :failed))
+         (compile-failed (if (plist-get result :autoloads-error) (cdr failed) failed)))
+    (when compile-failed
+      (doom-packages--report-compile package compile-failed (plist-get result :output)))
+    (when-let* ((msg (plist-get result :autoloads-error)))
+      (print! (error "%s: failed to generate autoloads: %s") package msg))))
 
 
 ;;; ** State
@@ -750,16 +914,32 @@ Returns the names of the repos that were cloned or moved."
         (print! (start "Cloning %d repos at their pins (this may take a while)...") total)
       (print! (start "Checking %d repos are at their pins..." total)))
     (print-group!
-      (pcase-dolist (`(,repo . ,plist) repos)
-        (when-let* ((old (doom-packages--checkout repo plist)))
-          (push repo moved)
-          (print! (item "%s: %s%s") repo
-                  (if (stringp old) (concat (doom-packages--abbrev old) " -> ") "pinned to ")
-                  (doom-packages--abbrev (plist-get plist :pin)))))
-      (when doom-packages--full-fetches
-        (print! (warn "%d repo(s) needed a full fetch: %s")
-                (length doom-packages--full-fetches)
-                (string-join (reverse doom-packages--full-fetches) ", "))))
+     ;; Jobs run concurrently; results are reported in repo order, so the first
+     ;; failure in that order is the one signaled, as with a serial run.
+     (let ((results (doom-packages--run-pool
+                     repos (lambda (repo finish)
+                             (doom-packages--checkout (car repo) (cdr repo) finish))
+                     :stop (lambda (result) (eq (car result) 'error))
+                     :cleanup (lambda (repo)
+                                (let ((dir (doom-packages--repos-dir (car repo))))
+                                  (unless (doom-packages--head dir)
+                                    (ignore-errors (delete-directory dir t))))))))
+       (pcase-dolist (`((,repo . ,plist) . ,result) results)
+         (pcase result
+           (`(error ,err . ,output)
+            (setq doom-packages--last-failure output)
+            (signal (car err) (cdr err)))
+           (`(ok ,old ,full)
+            (when full (cl-pushnew repo doom-packages--full-fetches :test #'equal))
+            (when old
+              (push repo moved)
+              (print! (item "%s: %s%s") repo
+                      (if (stringp old) (concat (doom-packages--abbrev old) " -> ") "pinned to ")
+                      (doom-packages--abbrev (plist-get plist :pin))))))))
+     (when doom-packages--full-fetches
+       (print! (warn "%d repo(s) needed a full fetch: %s")
+               (length doom-packages--full-fetches)
+               (string-join (reverse doom-packages--full-fetches) ", "))))
     (nreverse moved)))
 
 (defun doom-packages--needs-build-p (package state info built force-p)
@@ -780,28 +960,50 @@ failed to byte-compile."
          (graph (mapcar (lambda (info) (cons (car info) (plist-get (cdr info) :deps))) plan))
          (state (doom-packages--read-state))
          (new-state (seq-filter (lambda (entry) (assq (car entry) graph)) state))
-         built failed)
+         ;; Decided up front, in build order: a rebuilt dependency does not depend on how its build went.
+         (todo (let (built)
+                 (dolist (info plan)
+                   (when (doom-packages--needs-build-p (car info) state info built force-p)
+                     (push (car info) built)))
+                 (nreverse built)))
+         (pending (copy-sequence todo))
+         outcomes failed)
     (setq doom-packages--last-build-order nil)
     (unwind-protect
-        (dolist (info plan)
-          (let ((package (car info)))
-            (when (doom-packages--needs-build-p package state info built force-p)
-              (print! (start "Building %s...") package)
-              (let* ((deps (doom-packages--transitive-deps package graph))
-                     (bad (doom-packages--build
-                           package (plist-get (cdr info) :files)
-                           (mapcar #'doom-packages--build-dir deps)
-                           (doom-package-recipe package))))
-                (push package built)
-                (push package doom-packages--last-build-order)
-                (setq new-state (assq-delete-all package new-state))
-                (if bad
-                    (push package failed)
-                  (push (doom-packages--state-entry package) new-state))))))
-      (doom-packages--write-state new-state)
-      (setq doom-packages--last-build-order (nreverse doom-packages--last-build-order)))
-    (if built
-        (print! (success "Built %d package(s)") (length built))
+        (doom-packages--run-pool
+         (seq-filter (lambda (info) (memq (car info) todo)) plan)
+         (lambda (info finish)
+           (let ((package (car info)))
+             (print! (start "Building %s...") package)
+             (doom-packages--build-start
+              package (plist-get (cdr info) :files)
+              (mapcar #'doom-packages--build-dir
+                      (doom-packages--transitive-deps package graph))
+              (doom-package-recipe package)
+              finish)))
+         :limit doom-packages--build-jobs
+         ;; A package starts once every dependency that is being rebuilt has finished.
+         :ready (lambda (info)
+                  (not (cl-some (lambda (dep) (memq dep pending)) (plist-get (cdr info) :deps))))
+         ;; Autoloads are written here, in the parent, before dependents are released.
+         :on-done (lambda (info done)
+                    (let ((result (doom-packages--build-finish (car info) (car done) (cdr done))))
+                      (push (cons (car info) result) outcomes)
+                      (doom-packages--report-build (car info) result)
+                      (setq pending (delq (car info) pending))
+                      result)))
+      ;; Runs after an error too: record the packages that did finish.
+      (dolist (package (seq-filter (lambda (p) (assq p outcomes)) todo))
+        (let ((result (cdr (assq package outcomes))))
+          (push package doom-packages--last-build-order)
+          (setq new-state (assq-delete-all package new-state))
+          (if (plist-get result :failed)
+              (push package failed)
+            (push (doom-packages--state-entry package) new-state))))
+      (setq doom-packages--last-build-order (nreverse doom-packages--last-build-order))
+      (doom-packages--write-state new-state))
+    (if todo
+        (print! (success "Built %d package(s)") (length todo))
       (print! (item "No packages need attention")))
     (nreverse failed)))
 
@@ -846,53 +1048,42 @@ Includes build dirs of other Emacs versions. Returns the number of dirs deleted.
 
 ;;; ** Bumping pins
 
-(defconst doom-packages--bump-jobs 8
-  "How many `git ls-remote' processes `doom-packages-bump' runs at once.")
-
 (defconst doom-packages--version-comment-re ";+ *v?[0-9]+\\(\\.[0-9]+\\)+"
   "A trailing comment that records a package's version, which a bump makes stale.")
 
 (defun doom-packages--ls-remote-all (jobs)
   "Run (KEY REMOTE REF) JOBS in parallel; return an alist of (KEY SHA . ERROR).
 SHA is nil, with ERROR set, if REF could not be resolved."
-  (let ((queue (copy-sequence jobs))
-        (running 0)
-        results)
-    (cl-labels
-        ((finish (key ref buf status)
-           (let* ((out (with-current-buffer buf (buffer-string)))
-                  (sha (and (eq status 0)
-                            (cl-loop for line in (split-string out "\n" t)
-                                     for (id name) = (split-string line "\t")
-                                     if (and (equal name ref) (string-match-p "\\`[0-9a-f]\\{40\\}\\'" id))
-                                     return (downcase id)))))
-             (kill-buffer buf)
-             (push (cons key (cons sha (unless sha
-                                         (if (eq status 0)
-                                             (format "%s not found" ref)
-                                           (string-trim out)))))
-                   results)
-             (cl-decf running)
-             (start-next)))
-         (start-next ()
-           (while (and queue (< running doom-packages--bump-jobs))
-             (pcase-let* ((`(,key ,remote ,ref) (pop queue))
-                          (buf (generate-new-buffer " *doom-ls-remote*")))
-               (cl-incf running)
-               (doom-packages--with-git-env
-                 (make-process
-                  :name "doom-ls-remote" :buffer buf :noquery t
-                  :connection-type 'pipe
-                  ;; A stalled connection must fail rather than hang bump forever.
-                  :command (list "git" "-c" "http.lowSpeedLimit=1" "-c" "http.lowSpeedTime=30"
-                                 "ls-remote" remote ref)
-                  :sentinel (lambda (proc _event)
-                              (unless (process-live-p proc)
-                                (finish key ref buf (process-exit-status proc))))))))))
-      (start-next)
-      (while (> running 0)
-        (accept-process-output nil 0.05)))
-    results))
+  (mapcar
+   (lambda (entry)
+     (pcase-let ((`((,key ,_remote ,ref) . (,status . ,out)) entry))
+       (let ((sha (and (eq status 0)
+                       (cl-loop for line in (split-string out "\n" t)
+                                for (id name) = (split-string line "\t")
+                                if (and (equal name ref) (string-match-p "\\`[0-9a-f]\\{40\\}\\'" id))
+                                return (downcase id)))))
+         (cons key (cons sha (unless sha
+                               (if (eq status 0)
+                                   (format "%s not found" ref)
+                                 (string-trim out))))))))
+   (doom-packages--run-pool
+    jobs
+    (lambda (job finish)
+      (pcase-let* ((`(,_key ,remote ,ref) job)
+                   (buf (generate-new-buffer " *doom-ls-remote*")))
+        (doom-packages--with-git-env
+          (push (make-process
+                 :name "doom-ls-remote" :buffer buf :noquery t
+                 :connection-type 'pipe
+                 ;; A stalled connection must fail rather than hang bump forever.
+                 :command (list "git" "-c" "http.lowSpeedLimit=1" "-c" "http.lowSpeedTime=30"
+                                "ls-remote" remote ref)
+                 :sentinel (lambda (proc _event)
+                             (unless (process-live-p proc)
+                               (let ((out (with-current-buffer buf (buffer-string))))
+                                 (kill-buffer buf)
+                                 (funcall finish (cons (process-exit-status proc) out))))))
+                doom-packages--pool-procs)))))))
 
 (defun doom-packages--package-files ()
   "The packages.el files `doom-package-list' reads, in load order."
