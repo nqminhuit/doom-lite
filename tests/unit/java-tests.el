@@ -132,6 +132,8 @@
 
 (ert-deftest java/tramp-archive-still-handles-real-archives ()
   (require 'tramp-archive)
+  ;; Without D-Bus/GVFS (e.g. CI) tramp-archive registers no handler.
+  (skip-unless tramp-archive-enabled)
   (let (calls)
     (java-tests--with-jdt-server calls
       (should (eq (find-file-name-handler "/tmp/x.jar/foo.txt" 'file-exists-p)
