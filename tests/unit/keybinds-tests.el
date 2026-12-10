@@ -398,6 +398,57 @@
     (should (eq (kbt--lookup doom-leader-map "SPC") #'m/find-file))
     (should (equal (kbt--label doom-leader-map "SPC") "Find file in project"))))
 
+;;; the personal keybindings config
+
+(defun kbt--load-keybindings-config ()
+  "Load the user's whole keybindings config, with `map!' expanding."
+  (let ((noninteractive nil))
+    (load (expand-file-name "modules/minh/keybindings/config.el" (tcd-config-dir)) nil t)))
+
+(kbt--test minh-marks-not-shadowed
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (evil-mode 1)
+    (unwind-protect
+        (kbt--with-evil-buffer
+         (evil-normal-state)
+         (should (eq (key-binding "m") #'evil-set-marker)))
+      (evil-mode -1))))
+
+(kbt--test minh-personal-group-on-spc-k
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (should (eq (kbt--lookup doom-leader-map "k x") #'m/find-in-my-tmp))
+    (should (eq (kbt--lookup doom-leader-map "k G") #'gis/status))
+    (should (eq (kbt--lookup doom-leader-map "k g") #'gis/find-modified-files))
+    (should (eq (kbt--lookup doom-leader-map "k h h") #'highlight-symbol-at-point))))
+
+(kbt--test minh-no-personal-keys-on-localleader
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (should-not (eq (kbt--lookup doom-leader-map "m x") #'m/find-in-my-tmp))
+    (should-not (eq (kbt--lookup doom-leader-map "m G") #'gis/status))
+    (should-not (eq (kbt--lookup doom-leader-map "m g") #'gis/find-modified-files))))
+
+(kbt--test minh-insert-c-r-not-global
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (require 'eshell)
+    (require 'esh-mode)
+    (should (eq (kbt--state-lookup 'insert eshell-mode-map "C-r") #'consult-history))
+    (kbt--with-evil-buffer
+     (evil-insert-state)
+     (should (eq (key-binding (kbd "C-r")) #'evil-paste-from-register)))))
+
+(kbt--test minh-dired-copy-path-not-global
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (require 'dired)
+    (should-not (kbt--lookup doom-leader-map "y"))
+    (should (commandp (kbt--state-lookup 'normal dired-mode-map
+                                         (concat doom-localleader-key " y"))))
+    (should-not (kbt--state-lookup 'normal dired-mode-map "C-t"))))
+
 ;;; no general
 
 (kbt--test no-general
