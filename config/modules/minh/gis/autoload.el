@@ -111,25 +111,23 @@ Return the root module."
        (locate-dominating-file default-directory ".gitmodules")
        (user-error "Buffer does not belong to a git submodule!"))))
 
+(defconst gis--module-files
+  '((".gis-modules" . "^path = \\(.+\\)$")
+    (".gitmodules" . "^[\t ]+path = \\(.+\\)$"))
+  "Alist of module list file to the regexp matching a module path in it.")
+
 (defun gis--parse-modules ()
   "Parse module names from .gis-modules or .gitmodules in default-directory.
 Prefer .gis-modules over .gitmodules. Signal error if neither exists."
-  (cond
-   ((file-exists-p ".gis-modules")
-    (with-temp-buffer
-      (insert-file-contents ".gis-modules")
-      (let (modules)
-        (while (re-search-forward "^path = \\(.+\\)$" nil t)
-          (push (match-string 1) modules))
-        (nreverse modules))))
-   ((file-exists-p ".gitmodules")
-    (with-temp-buffer
-      (insert-file-contents ".gitmodules")
-      (let (modules)
-        (while (re-search-forward "^[\t ]+path = \\(.+\\)$" nil t)
-          (push (match-string 1) modules))
-        (nreverse modules))))
-   (t (user-error "No .gis-modules or .gitmodules found in project root"))))
+  (if-let* ((entry (seq-find (lambda (entry) (file-exists-p (car entry)))
+                             gis--module-files)))
+      (with-temp-buffer
+        (insert-file-contents (car entry))
+        (let (modules)
+          (while (re-search-forward (cdr entry) nil t)
+            (push (match-string 1) modules))
+          (nreverse modules)))
+    (user-error "No .gis-modules or .gitmodules found in project root")))
 
 (defconst gis-program "gis")
 
