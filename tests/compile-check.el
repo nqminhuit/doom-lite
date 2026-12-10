@@ -34,6 +34,12 @@
 ;; lisp/packages.el is a `no-byte-compile' package manifest, not code.
 (defconst cc-skip '("lisp/packages.el"))
 
+;; Provides `map!', which config files use; no packages are loaded.
+(defconst cc-config-preload '("modules/doom/compat/+keybinds.el"))
+
+;; Per-module manifests, not code.
+(defconst cc-config-skip '("doctor.el"))
+
 ;; Warning classes that fail the check; regexps against the warning text.
 (defconst cc-enforced
   '(("function not known to be defined" . "is not known to be defined\\|are not known to be defined")
@@ -43,6 +49,13 @@
     ("unused lexical"                    . "Unused lexical")
     ("defvar/defconst misuse"            . "Defining as dynamic\\|Attempt to set a constant")
     ("malformed form"                    . "[Mm]alformed\\|Unknown\\|Invalid\\|Missing\\|[Ee]xtra")))
+
+;; Packages are not installed here, so their functions and variables are always unknown in
+;; config files. Those two classes are enforced there only for names this repo defines.
+(defconst cc-config-repo-name "\\`\\(?:m[-/]\\|mtime/\\|my[-/]\\|gis[-/]\\|prot-\\|\\+\\)"
+  "Prefixes of the symbols defined by config/modules/minh.")
+
+(defconst cc-config-lenient '("function not known to be defined" "free variable"))
 
 (defun cc--class (text level)
   "Name of the enforced class TEXT belongs to, or nil if it is not enforced."
@@ -71,13 +84,18 @@ The compiler misses definitions nested in lambdas, e.g. a `defun' inside an
                                (regexp-quote (match-string 2 name)))
                        nil t)))))))
 
+(defun cc--config-files ()
+  (cl-remove-if (lambda (f) (member (file-name-nondirectory f) cc-config-skip))
+                (directory-files-recursively (expand-file-name "config/modules/minh" cc-root) "\\.el\\'")))
+
 (defun cc--files ()
   (cl-remove-if
    (lambda (rel) (member rel cc-skip))
    (mapcar (lambda (f) (file-relative-name f cc-root))
            (append (directory-files (expand-file-name "lisp" cc-root) t "\\.el\\'")
                    (directory-files (expand-file-name "lisp/lib" cc-root) t "\\.el\\'")
-                   (directory-files (expand-file-name "lisp/cli" cc-root) t "\\.el\\'")))))
+                   (directory-files (expand-file-name "lisp/cli" cc-root) t "\\.el\\'")
+                   (cc--config-files)))))
 
 (defun cc--line (text position)
   "Source line of a warning: POSITION in the compiled buffer, else the first symbol quoted in TEXT."
@@ -101,6 +119,10 @@ The compiler misses definitions nested in lambdas, e.g. a `defun' inside an
            (let* ((text (replace-regexp-in-string "[ \t\n]+" " " string))
                   (class (cc--class text level)))
              (when (and class
+                        (not (and (string-prefix-p "config/" rel)
+                                  (member class cc-config-lenient)
+                                  (string-match "[‘`]\\([^’']+\\)['’]" text)
+                                  (not (string-match-p cc-config-repo-name (match-string 1 text)))))
                         (not (and (equal class "function not known to be defined")
                                   (string-match "[‘`]\\([^’']+\\)['’]" text)
                                   (cc--defined-in-file-p (match-string 1 text) rel))))
@@ -138,8 +160,12 @@ The compiler misses definitions nested in lambdas, e.g. a `defun' inside an
               (load (expand-file-name f cc-root) nil t)))
           (let ((after-load-alist nil)) ; keep doom-emacs.el's eval-after-load bodies from running
             (dolist (f cc-builtins) (require f nil t)))
+          (dolist (rel cc-config-preload)
+            (let ((inhibit-message t)) (load (expand-file-name rel cc-root) nil t)))
           (dolist (rel (cc--files))
-            (unless (member rel cc-preload)
+            (unless (or (member rel cc-preload)
+                        (and (string-prefix-p "config/" rel)
+                             (not (string-match-p "/autoload\\(?:/[^/]+\\)?\\.el\\'" rel))))
               (let ((inhibit-message t)) (load (expand-file-name rel cc-root) nil t))))
           (dolist (rel (cc--files))
             (dolist (hit (cc--compile rel))
