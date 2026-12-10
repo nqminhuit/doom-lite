@@ -32,6 +32,15 @@
   (should-error (help-test--describe nil) :type 'user-error)
   (should-error (help-test--describe "/nonexistent/doom-lite-help-test") :type 'user-error))
 
+(ert-deftest help/describe-active-minor-mode-describes-picked-mode ()
+  (let (described)
+    (with-temp-buffer
+      (auto-fill-mode 1)
+      (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "auto-fill-mode"))
+                ((symbol-function 'describe-function) (lambda (sym) (push sym described))))
+        (call-interactively #'doom/describe-active-minor-mode)))
+    (should (equal described '(auto-fill-mode)))))
+
 (defconst help-test--banned '("doom-docs" "doom/docs" "doom/help-search-headings"))
 
 (ert-deftest help/no-mentions-of-removed-docs ()
