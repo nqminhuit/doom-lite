@@ -37,6 +37,21 @@ Stderr is shown as a message, not returned; a non-zero exit signals."
 
 (defconst my-tmp-dir "/tmp/minh/")
 
+(defvar m--glyph-cache (make-hash-table :test #'equal)
+  "Whether a glyph is displayable, keyed on [TERMINAL GRAPHIC-P CODING CHAR].")
+
+;;;###autoload
+(defun m--glyph (emoji fallback)
+  "Return EMOJI if its first character can be drawn on the selected frame, else FALLBACK.
+Cached per terminal, since the mode line calls this on every redisplay."
+  (let ((key (vector (frame-terminal) (display-graphic-p) (terminal-coding-system)
+                  (string-to-char emoji))))
+    (when (eq (gethash key m--glyph-cache 'unset) 'unset)
+      (puthash key (and (char-displayable-p (aref key 3)) t) m--glyph-cache))
+    (if (gethash key m--glyph-cache)
+        emoji
+      fallback)))
+
 (defun m--get-parent-dir-only (mdir)
   (file-name-nondirectory (directory-file-name (file-name-directory mdir))))
 

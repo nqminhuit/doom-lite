@@ -63,7 +63,7 @@ Specific to the current window's mode line.")
 ;; `mode-line-format' is evaluated once per window on every redisplay.
 
 (defvar-local prot-modeline--branch nil
-  "Cached, display-ready VC branch segment for the current buffer.
+  "Cached, display-ready VC branch name (without its glyph) for the current buffer.
 Nil when the buffer visits no version-controlled local file.")
 
 (defun prot-modeline--update-branch ()
@@ -75,7 +75,7 @@ Nil when the buffer visits no version-controlled local file.")
                            (or (and (eq backend 'Git) (vc-git--symbolic-ref file))
                                (let ((rev (vc-working-revision file backend)))
                                  (and rev (substring rev 0 7)))))))
-          (concat "🌿" (propertize rev 'face 'shadow)))))
+          (propertize rev 'face 'shadow))))
 
 (defvar-local prot-modeline--project nil
   "Cache of the project-root segment, as ((DIRECTORY . BUFFER-NAME) . DISPLAY).
@@ -123,15 +123,16 @@ redisplay directly."
                '(:eval
                  (let ((file (buffer-file-name)))
                    (concat
-                    "📁" (prot-modeline--project-root)
-                    "📄" (propertize (if file
+                    (m--glyph "📁" "") (prot-modeline--project-root)
+                    (m--glyph "📄" ":") (propertize (if file
                                          (file-name-nondirectory file)
                                        (buffer-name))
                                      'face '(:weight bold))
                     " "
-                    (and file (buffer-modified-p) "✱")
-                    (and buffer-read-only "🔒")
-                    prot-modeline--branch
+                    (and file (buffer-modified-p) (m--glyph "✱" "* "))
+                    (and buffer-read-only (m--glyph "🔒" "RO "))
+                    (and prot-modeline--branch
+                         (concat (m--glyph "🌿" "git:") prot-modeline--branch))
                     " ")))
                '(:eval (when defining-kbd-macro (propertize "<F4>" 'face 'highlight)))
                "%l:%c "
