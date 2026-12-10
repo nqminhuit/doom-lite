@@ -123,43 +123,86 @@ switch buffers in one; such a window is left alone and we split instead."
       ((pred functionp)
        (funcall +magit-auto-revert buffer)))))
 
-(defun +magit--revert-buffer (buffer)
+(defvar +magit--refresh-timer nil)
+(defvar +magit--refresh-buffers nil)
+
+(defun +magit--refresh-vc (buffer)
+  "Refresh `vc' state and the diff-hl gutter of BUFFER if it is still live."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (bound-and-true-p vc-mode)
+        (dlet ((vc-follow-symlinks t))
+          (vc-refresh-state))
+        (when (fboundp '+vc-gutter-update-h)
+          (+vc-gutter-update-h))
+        (force-mode-line-update)))))
+
+(defun +magit--refresh-vc-later (buffers)
+  "Refresh BUFFERS from one idle timer, merging with any pending refresh."
+  (when (timerp +magit--refresh-timer)
+    (cancel-timer +magit--refresh-timer))
+  (setq +magit--refresh-buffers (delete-dups (append buffers +magit--refresh-buffers))
+        +magit--refresh-timer
+        (run-with-idle-timer
+         0.2 nil
+         (lambda ()
+           (let ((pending (nreverse +magit--refresh-buffers)))
+             (setq +magit--refresh-timer nil
+                   +magit--refresh-buffers nil)
+             (mapc #'+magit--refresh-vc pending))))))
+
+(defun +magit--revert-buffer (buffer &optional defer-vc)
+  "Refresh and revert BUFFER if it belongs to the current repo.
+
+Callers must bump `magit-auto-revert-counter' once per pass: magit caches the
+toplevel against it. Return BUFFER if its `vc' refresh was deferred (DEFER-VC)."
   (with-current-buffer buffer
     (kill-local-variable '+magit--stale-p)
     (when (magit-auto-revert-repository-buffer-p buffer)
       (save-restriction
-        (cl-incf magit-auto-revert-counter)
-        (when (bound-and-true-p vc-mode)
-          (dlet ((vc-follow-symlinks t))
-            (vc-refresh-state))
-          (when (fboundp '+vc-gutter-update-h)
-            (+vc-gutter-update-h)))
+        (unless defer-vc
+          (+magit--refresh-vc buffer))
         (when (and (not (get-buffer-process buffer))
                    (funcall buffer-stale-function t))
           (revert-buffer t t t))
-        (force-mode-line-update)))))
+        (force-mode-line-update)
+        (and defer-vc buffer)))))
 
 ;;;###autoload
 (defun +magit-mark-stale-buffers-h ()
   "Revert all visible buffers and mark buried buffers as stale.
 
 Stale buffers are reverted when they are switched to, assuming they haven't been
-modified."
+modified. The `vc' refresh of visible buffers is deferred to idle time."
   (when +magit-auto-revert
-    (let ((visible-buffers (doom-visible-buffers nil t)))
+    (let ((visible-buffers (doom-visible-buffers nil t))
+          ;; Outside a magit buffer (frame switch) the current buffer says nothing
+          ;; about which repo a visible buffer is in, so judge each against its own.
+          (per-buffer (not (derived-mode-p 'magit-mode)))
+          to-refresh)
+      (cl-incf magit-auto-revert-counter)
+      ;; Prime the toplevel cache from the repo magit just refreshed.
+      (unless per-buffer
+        (magit-auto-revert-repository-buffer-p (current-buffer)))
       (dolist (buffer (buffer-list))
         (when (+magit--revertable-buffer-p buffer)
           (if (memq buffer visible-buffers)
               (progn
-                (+magit--revert-buffer buffer)
+                (when per-buffer
+                  (cl-incf magit-auto-revert-counter))
+                (when (+magit--revert-buffer buffer t)
+                  (push buffer to-refresh))
                 (cl-callf2 delq buffer visible-buffers)) ; hasten future lookups
             (with-current-buffer buffer
-              (setq-local +magit--stale-p t))))))))
+              (setq-local +magit--stale-p t)))))
+      (when to-refresh
+        (+magit--refresh-vc-later to-refresh)))))
 
 ;;;###autoload
 (defun +magit-revert-buffer-maybe-h ()
   "Update `vc' and `diff-hl' if out of date."
   (when +magit--stale-p
+    (cl-incf magit-auto-revert-counter)
     (+magit--revert-buffer (current-buffer))))
 
 
