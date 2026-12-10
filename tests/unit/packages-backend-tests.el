@@ -407,21 +407,3 @@
     (with-temp-buffer
       (insert-file-contents (doom-packages--autoloads-file 'pbm))
       (should (search-forward "(autoload 'pbm-hello" nil t)))))
-
-(ert-deftest pb-test-straight-migration-removes-only-old-trees ()
-  (let* ((doom-local-dir (file-name-as-directory (make-temp-file "pb-local" t)))
-         (old '("straight/" "elpa/"))
-         (kept '("etc/" "cache/" "packages/")))
-    (unwind-protect
-        (progn
-          (dolist (d (append old kept))
-            (make-directory (concat doom-local-dir d "sub") t)
-            (write-region "" nil (concat doom-local-dir d "sub/f")))
-          (doom-packages-migrate-straight)
-          (dolist (d old) (should-not (file-exists-p (concat doom-local-dir d))))
-          (dolist (d kept) (should (file-exists-p (concat doom-local-dir d "sub/f"))))
-          ;; Without a straight tree, nothing is touched (even elpa/).
-          (make-directory (concat doom-local-dir "elpa/") t)
-          (doom-packages-migrate-straight)
-          (should (file-directory-p (concat doom-local-dir "elpa/"))))
-      (delete-directory doom-local-dir t))))

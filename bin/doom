@@ -292,7 +292,6 @@ SEE ALSO:
 
   (defcli-alias! s sync)
   (defcli-alias! up upgrade)
-  (defcli-alias! doc doctor)
 
   (with-doom-context 'module
     (dolist (key (doom-module-list))
