@@ -791,6 +791,23 @@ If RECURSIVE is nil, only return PACKAGE's immediate dependencies."
 
 ;;; ** Package getters
 
+(defun doom-packages--map-package-forms (fn &optional skip-unreadable)
+  "Call FN with (FORM BEG END) for each `package!' form in the current buffer.
+Forms in comments and strings are skipped. A form that can't be read signals,
+unless SKIP-UNREADABLE, which resumes scanning just after its start."
+  (with-syntax-table emacs-lisp-mode-syntax-table
+    (goto-char (point-min))
+    (while (search-forward "(package!" nil t)
+      (let ((ppss (save-excursion (syntax-ppss))))
+        (unless (or (nth 3 ppss) (nth 4 ppss))
+          (goto-char (match-beginning 0))
+          (let* ((beg (point))
+                 (form (if skip-unreadable
+                           (condition-case nil (read (current-buffer))
+                             (error (goto-char (1+ beg)) nil))
+                         (read (current-buffer)))))
+            (when form (funcall fn form beg (point)))))))))
+
 (defun doom-packages--read (file &optional noeval noerror)
   (condition-case-unless-debug e
       (with-temp-buffer ; prevent buffer-local state from propagating
@@ -798,22 +815,16 @@ If RECURSIVE is nil, only return PACKAGE's immediate dependencies."
             (load file noerror 'nomessage 'nosuffix)
           (when (file-exists-p file)
             (insert-file-contents file)
-            (with-syntax-table emacs-lisp-mode-syntax-table
-              ;; Scrape `package!' blocks from FILE for a comprehensive listing of
-              ;; packages used by this module.
-              (while (search-forward "(package!" nil t)
-                (let ((ppss (save-excursion (syntax-ppss))))
-                  ;; Don't collect packages in comments or strings
-                  (unless (or (nth 3 ppss)
-                              (nth 4 ppss))
-                    (goto-char (match-beginning 0))
-                    (cl-destructuring-bind (_ name . plist)
-                        (read (current-buffer))
-                      (push (cons
-                             name (plist-put
-                                   plist :modules
-                                   (list (doom-module-context-key doom-module-context))))
-                            doom-packages)))))))))
+            ;; Scrape `package!' blocks from FILE for a comprehensive listing of
+            ;; packages used by this module. Unreadable forms must error out.
+            (doom-packages--map-package-forms
+             (lambda (form _beg _end)
+               (cl-destructuring-bind (_ name . plist) form
+                 (push (cons
+                        name (plist-put
+                              plist :modules
+                              (list (doom-module-context-key doom-module-context))))
+                       doom-packages)))))))
     (user-error
      (user-error "%s" (error-message-string e)))
     (error
@@ -1094,31 +1105,27 @@ SHA is nil, with ERROR set, if REF could not be resolved."
 
 (defun doom-packages--find-pin-form (package)
   "Return (FILE BEG END) of the last `package!' form of PACKAGE that sets :pin."
-  (let (found)
+  (let ((coding-system-for-read 'utf-8-unix) ; positions must match `--locate-pin'
+        found)
     (dolist (file (doom-packages--package-files))
       (with-temp-buffer
         (insert-file-contents file)
-        (with-syntax-table emacs-lisp-mode-syntax-table
-          (while (search-forward "(package!" nil t)
-            (let ((ppss (save-excursion (syntax-ppss))))
-              (unless (or (nth 3 ppss) (nth 4 ppss))
-                (goto-char (match-beginning 0))
-                (let* ((beg (point))
-                       (form (condition-case nil (read (current-buffer))
-                               (error (goto-char (1+ beg)) nil))))
-                  (when (and (consp form)
-                             (eq (car-safe (cdr form)) package)
-                             (plist-member (cddr form) :pin))
-                    (setq found (list file beg (point)))))))))))
+        (doom-packages--map-package-forms
+         (lambda (form beg end)
+           (when (and (consp form)
+                      (eq (car-safe (cdr form)) package)
+                      (plist-member (cddr form) :pin))
+             (setq found (list file beg end))))
+         t)))
     found))
 
-(defun doom-packages--rewrite-pin (package old new)
-  "Replace PACKAGE's pin OLD with NEW in the file that sets it; return that file.
-Also drops a trailing version comment on the pin's line, which would go stale."
+(defun doom-packages--locate-pin (package old)
+  "Return (FILE BEG END MATCH-BEG MATCH-END) for the quoted OLD pin of PACKAGE.
+BEG..END is the `package!' form, MATCH-BEG..MATCH-END the literal inside it.
+Reads FILE as utf-8-unix, so positions agree with `doom-packages--rewrite-pin'."
   (pcase-let ((`(,file ,beg ,end) (or (doom-packages--find-pin-form package)
                                       (user-error "Cannot find where %s sets its :pin" package))))
     (let ((coding-system-for-read 'utf-8-unix)
-          (coding-system-for-write 'utf-8-unix)
           (case-fold-search t))
       (with-temp-buffer
         (insert-file-contents file)
@@ -1126,7 +1133,20 @@ Also drops a trailing version comment on the pin's line, which would go stale."
           (goto-char beg)
           (unless (search-forward (format "\"%s\"" old) end t)
             (user-error "%s's :pin in %s is not the literal %s" package file old))
-          (replace-match (format "\"%s\"" new) t t)
+          (list file beg end (match-beginning 0) (match-end 0)))))))
+
+(defun doom-packages--rewrite-pin (package old new)
+  "Replace PACKAGE's pin OLD with NEW in the file that sets it; return that file.
+Also drops a trailing version comment on the pin's line, which would go stale."
+  (pcase-let ((`(,file ,_ ,_ ,mbeg ,mend) (doom-packages--locate-pin package old)))
+    (let ((coding-system-for-read 'utf-8-unix)
+          (coding-system-for-write 'utf-8-unix))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (with-syntax-table emacs-lisp-mode-syntax-table
+          (goto-char mbeg)
+          (delete-region mbeg mend)
+          (insert (format "\"%s\"" new))
           (when (re-search-forward (concat "[ \t]*\\(" doom-packages--version-comment-re "\\)")
                                    (line-end-position) t)
             (when (nth 4 (syntax-ppss (1+ (match-beginning 1))))
@@ -1136,15 +1156,7 @@ Also drops a trailing version comment on the pin's line, which would go stale."
 
 (defun doom-packages--check-pin-form (package old)
   "Return the file setting PACKAGE's pin, or signal a `user-error' if OLD can't be rewritten there."
-  (pcase-let ((`(,file ,beg ,end) (or (doom-packages--find-pin-form package)
-                                      (user-error "cannot find where %s sets its :pin" package))))
-    (with-temp-buffer
-      (insert-file-contents file)
-      (let ((case-fold-search t))
-        (goto-char beg)
-        (unless (search-forward (format "\"%s\"" old) end t)
-          (user-error "the :pin of %s in %s is not a literal string" package file))))
-    file))
+  (car (doom-packages--locate-pin package old)))
 
 (defun doom-packages--bump-plan (names)
   "Resolve upstream commits for the repos of NAMES (all installed if nil).
@@ -1590,20 +1602,12 @@ Does nothing if HEAD did not move, so an earlier record stays."
   (let (pins)
     (with-temp-buffer
       (insert text)
-      (with-syntax-table emacs-lisp-mode-syntax-table
-        (goto-char (point-min))
-        (while (search-forward "(package!" nil t)
-          (let ((ppss (save-excursion (syntax-ppss))))
-            (unless (or (nth 3 ppss) (nth 4 ppss))
-              (goto-char (match-beginning 0))
-              (let ((beg (point))
-                    (form (condition-case nil (read (current-buffer))
-                            (error (goto-char (1+ (point))) nil))))
-                (when (consp form)
-                  (let ((pin (plist-get (cddr form) :pin)))
-                    (when (and (symbolp (cadr form)) (stringp pin))
-                      (setf (alist-get (cadr form) pins) pin))))
-                (ignore beg)))))))
+      (doom-packages--map-package-forms
+       (lambda (form _beg _end)
+         (when (consp form)
+           (let ((pin (plist-get (cddr form) :pin)))
+             (when (and (symbolp (cadr form)) (stringp pin))
+               (setf (alist-get (cadr form) pins) pin))))) t))
     pins))
 
 (defun doom-packages--pin-changes (dir from to)

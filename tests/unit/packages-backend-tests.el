@@ -551,3 +551,119 @@
     (with-temp-buffer
       (insert-file-contents (doom-packages--autoloads-file 'pbm))
       (should (search-forward "(autoload 'pbm-hello" nil t)))))
+
+
+;;; Form scanner, unreadable forms and the pin locator
+
+(defconst pb-test-unreadable-form "(package! #<x>)"
+  "Read syntax the elisp reader rejects locally, so a scan can resume after it.")
+
+(defun pb-test--scan (text &optional skip-unreadable)
+  "Run `doom-packages--map-package-forms' over TEXT; return ((FORM . SOURCE) ...)."
+  (let (seen)
+    (with-temp-buffer
+      (insert text)
+      (doom-packages--map-package-forms
+       (lambda (form beg end)
+         (push (cons form (buffer-substring-no-properties beg end)) seen))
+       skip-unreadable))
+    (nreverse seen)))
+
+(defun pb-test--with-module (text fn)
+  "Call FN with a temp packages.el holding TEXT, the only file `doom-packages--package-files' finds."
+  (let ((file (make-temp-file "pb-packages" nil ".el")))
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write 'utf-8-unix))
+            (write-region text nil file nil 'silent))
+          (cl-letf (((symbol-function 'doom-packages--package-files) (lambda () (list file))))
+            (funcall fn file)))
+      (delete-file file))))
+
+(defun pb-test--span (file beg end)
+  "The text of FILE between BEG and END, read as utf-8-unix."
+  (let ((coding-system-for-read 'utf-8-unix))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (buffer-substring-no-properties beg end))))
+
+(ert-deftest pb-test-map-forms-skips-comments-and-strings ()
+  (let ((text (concat "(package! a :pin \"1\")\n"
+                      ";; (package! b)\n"
+                      "(defvar x \"(package! c)\")\n"
+                      "(package! d)\n")))
+    (should (equal (pb-test--scan text)
+                   '(((package! a :pin "1") . "(package! a :pin \"1\")")
+                     ((package! d) . "(package! d)"))))))
+
+(ert-deftest pb-test-map-forms-signals-on-unreadable ()
+  (with-temp-buffer
+    (insert "(package! a)\n(package! b :pin \"x\"\n")
+    (let (seen)
+      (should-error
+       (doom-packages--map-package-forms
+        (lambda (form _beg _end) (push (cadr form) seen))))
+      (should (equal seen '(a))))))
+
+(ert-deftest pb-test-map-forms-skips-unreadable-when-asked ()
+  (let ((text (concat "(package! a)\n" pb-test-unreadable-form "\n(package! c)\n")))
+    (should (equal (mapcar (lambda (entry) (cadr (car entry))) (pb-test--scan text t))
+                   '(a c)))))
+
+(ert-deftest pb-test-read-noeval-errors-on-broken-packages-el ()
+  (pb-test--with-module (concat "(package! a)\n" pb-test-unreadable-form "\n")
+    (lambda (file)
+      (let ((doom-packages nil))
+        (should-error (doom-packages--read file t) :type 'doom-package-error)))))
+
+(ert-deftest pb-test-pins-in-recovers-like-find-pin-form ()
+  (let* ((text (concat "(package! a :pin \"1\")\n"
+                       pb-test-unreadable-form "\n"
+                       "(package! b :pin \"2\")\n"))
+         (pins (doom-packages--pins-in text)))
+    (should (equal (cdr (assq 'a pins)) "1"))
+    (should (equal (cdr (assq 'b pins)) "2"))))
+
+(ert-deftest pb-test-locate-pin-returns-literal-span ()
+  (pb-test--with-module "(package! foo :pin \"ABCdef0\")\n"
+    (lambda (file)
+      (pcase-let ((`(,found ,beg ,end ,mbeg ,mend) (doom-packages--locate-pin 'foo "abcdef0")))
+        (should (equal found file))
+        (should (equal (pb-test--span file beg end) "(package! foo :pin \"ABCdef0\")"))
+        (should (equal (pb-test--span file mbeg mend) "\"ABCdef0\""))))))
+
+(ert-deftest pb-test-locate-pin-non-ascii-file ()
+  (pb-test--with-module ";; café — ✓\n;; ünï\n(package! foo :pin \"abcdef0\")\n"
+    (lambda (file)
+      (pcase-let ((`(,_ ,_ ,_ ,mbeg ,mend) (doom-packages--locate-pin 'foo "abcdef0")))
+        (should (equal (pb-test--span file mbeg mend) "\"abcdef0\""))))))
+
+(ert-deftest pb-test-locate-pin-errors ()
+  (pb-test--with-module "(package! bar :pin \"abc\")\n"
+    (lambda (_file)
+      (should (string-match-p "Cannot find where foo sets its :pin"
+                              (error-message-string
+                               (should-error (doom-packages--locate-pin 'foo "abc")
+                                             :type 'user-error))))))
+  (pb-test--with-module "(package! foo :pin my-pin)\n"
+    (lambda (_file)
+      (should (string-match-p "is not the literal"
+                              (error-message-string
+                               (should-error (doom-packages--locate-pin 'foo "abc")
+                                             :type 'user-error)))))))
+
+(ert-deftest pb-test-check-and-rewrite-agree ()
+  (let ((text (concat ";; café — ✓\n"
+                      "(package! foo :pin \"abcdef0\" ; v1.2.3\n"
+                      "  :recipe (:host github :repo \"o/foo\"))\n"
+                      ";; ünï\n"))
+        (expected (concat ";; café — ✓\n"
+                          "(package! foo :pin \"1234567\"\n"
+                          "  :recipe (:host github :repo \"o/foo\"))\n"
+                          ";; ünï\n")))
+    (pb-test--with-module text
+      (lambda (file)
+        (should (equal (doom-packages--check-pin-form 'foo "abcdef0") file))
+        (should (equal (doom-packages--rewrite-pin 'foo "abcdef0" "1234567") file))
+        (should (equal (pb-test--span file 1 (1+ (length expected)))
+                       expected))))))
