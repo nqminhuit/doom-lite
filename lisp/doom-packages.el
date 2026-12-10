@@ -1355,13 +1355,41 @@ Returns non-nil if something was pushed; signals a `user-error' (after warning) 
            else collect up into out
            finally return (cons in out)))
 
+(defconst doom-packages--canary-result-env "DOOM_CANARY_RESULT"
+  "Environment variable naming the file `doom-packages-bump' writes its canary result to.")
+(defconst doom-packages--canary-key-updated "updated")
+(defconst doom-packages--canary-key-total "total")
+(defconst doom-packages--canary-key-pin "pin")
+
+(defun doom-packages--write-canary-result (file updates total)
+  "Write the canary result of a bump to FILE atomically; UPDATES and TOTAL as in `doom-packages--bump-plan'.
+The format is one `key=value' line each: `updated=N' (repos moved), `total=M'
+(repos checked) and one `pin=REPO OLD NEW' per moved repo, with full SHAs.
+tests/canary-result.sh reads it."
+  (let ((tmp (make-temp-file (concat file ".")))
+        (coding-system-for-write 'utf-8-unix))
+    (with-temp-file tmp
+      (insert (format "%s=%d\n%s=%d\n" doom-packages--canary-key-updated (length updates)
+                      doom-packages--canary-key-total total))
+      (dolist (up updates)
+        (insert (format "%s=%s %s %s\n" doom-packages--canary-key-pin (plist-get up :repo)
+                        (plist-get up :old) (plist-get up :new)))))
+    (rename-file tmp file t)))
+
+(defun doom-packages--maybe-write-canary-result (updates total)
+  "Write the canary result file named by $DOOM_CANARY_RESULT, if set."
+  (when-let* ((file (getenv doom-packages--canary-result-env))
+              ((not (string-empty-p file))))
+    (doom-packages--write-canary-result file updates total)))
+
 ;;;###autoload
 (defun doom-packages-bump (&optional names yes? canary?)
   "Move the pins of NAMES (default: all installed packages) to upstream HEAD.
 Shows what would change and asks first, unless YES? is non-nil.
 Commits the pins it writes but does not push; see `doom-packages-push-bump'.
 With CANARY?, never ask, skip pins declared outside `doom-emacs-dir', and leave
-no commit or rollback record, only the rewritten pins in the working tree.
+no commit or rollback record, only the rewritten pins in the working tree, and
+write the result file named by $DOOM_CANARY_RESULT once the pins are verified.
 Returns non-nil if it wrote pins. Does not sync."
   (doom-packages--require-git)
   (doom-initialize-packages)
@@ -1377,7 +1405,10 @@ Returns non-nil if it wrote pins. Does not sync."
                   (mapconcat #'symbol-name (plist-get up :packages) ", ")))
         (setq updates in)))
     (if (null updates)
-        (progn (print! (success "All pins are current")) nil)
+        (progn
+          (when canary? (doom-packages--maybe-write-canary-result nil total))
+          (print! (success "All pins are current"))
+          nil)
       (doom-packages--check-clean
        (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
       (dolist (up updates)
@@ -1407,6 +1438,7 @@ Returns non-nil if it wrote pins. Does not sync."
                             name (plist-get up :new)))))
           (if canary?
               (progn
+                (doom-packages--maybe-write-canary-result updates total)
                 (print! (success "Canary: rewrote the pins of %d repos in the working tree, nothing committed")
                         (length updates))
                 (print! "Undo with: git checkout -- '*packages.el' && doom sync"))
@@ -1419,26 +1451,11 @@ Returns non-nil if it wrote pins. Does not sync."
                       (length updates) (doom-packages--describe-commits commits))))
           t)))))
 
-(defconst doom-packages--canary-marker "## canary step: %s"
-  "Printed before each canary step; tests/canary.sh reads the last one to name a failure.")
-
 ;;;###autoload
-(defun doom-packages-bump-shell-command (&optional skip-smoke canary)
+(defun doom-packages-bump-shell-command (&optional skip-smoke)
   "The shell command to run after a bump: sync, smoke test, then push.
-With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1.
-With CANARY, run sync, smoke and the unit tests instead, never pushing; each
-step is announced by a `doom-packages--canary-marker' line."
+With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1."
   (let ((smoke (expand-file-name "tests/smoke.sh" doom-emacs-dir)))
-    (if canary
-        (let ((doom (shell-quote-argument (expand-file-name "bin/doom" doom-emacs-dir)))
-              (marker (lambda (step) (shell-quote-argument (format doom-packages--canary-marker step)))))
-          (format "echo %s && %s -! sync && echo %s && DOOM_LITE_CONFIG=%s %s && echo %s && DOOM_LAYOUT_FIXTURE_SKIP=1 %s"
-                  (funcall marker "sync") doom
-                  (funcall marker "smoke")
-                  (shell-quote-argument (directory-file-name doom-user-dir))
-                  (shell-quote-argument smoke)
-                  (funcall marker "tests")
-                  (shell-quote-argument (expand-file-name "tests/run.sh" doom-emacs-dir))))
     (format "doom sync && %sdoom bump --push-pending || { echo %s >&2; exit 1; }"
             (if skip-smoke
                 ""
@@ -1446,7 +1463,7 @@ step is announced by a `doom-packages--canary-marker' line."
                       (shell-quote-argument (directory-file-name doom-user-dir))
                       (shell-quote-argument smoke)))
             (shell-quote-argument
-             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it, or run 'doom rollback'.")))))
+             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it, or run 'doom rollback'."))))
 
 ;;; ** Rollback
 

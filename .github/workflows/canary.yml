@@ -112,7 +112,9 @@ jobs:
             echo '```'
             echo "Pin changes (old -> new):"
             echo '```'
-            grep -h -E '^- .+: [0-9a-f]+ -> [0-9a-f]+ \(' "$state"/*.log 2>/dev/null || echo "none"
+            source tests/canary-result.sh
+            pins=$(canary_result_pins "$state/last-result" | sed 's/^\(.*\) \(.*\) \(.*\)$/\1 \2 -> \3/')
+            echo "${pins:-none}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::group::canary log"

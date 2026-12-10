@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Canary: bumps pins in a scratch worktree and runs sync, smoke and unit tests there (also when nothing bumped).
+# `doom bump --canary` only rewrites pins and reports through the file $DOOM_CANARY_RESULT (tests/canary-result.sh reads it);
+# this script runs the steps itself and keeps the result as $STATE/last-result for the CI summary.
 # DOOM_CANARY_REF (default origin/master) picks the ref to test.
 # Never commits or pushes; only reads ~/.config/doom-lite (or $DOOM_CANARY_GRAMMARS for tree-sitter grammars), and never touches this checkout or the config repo.
 # Exit: 0 ok or nothing to bump, 1 a step failed, 2 refused to run.
@@ -14,10 +16,13 @@ GRAMMARS=${DOOM_CANARY_GRAMMARS:-$LIVE/.local/etc/tree-sitter} # where to copy t
 SOCK=doom-smoke
 REF=${DOOM_CANARY_REF:-origin/master}
 KEEP_LOGS=30
-STEP_MARKER='## canary step: '
 TODAY=$(date +%F)
 LOG=$STATE/$TODAY.log
 STATUS=$STATE/last-status
+RESULT_KEEP=$STATE/last-result
+
+# shellcheck source=canary-result.sh
+source "$SRC/tests/canary-result.sh"
 
 refuse() { echo "canary: refusing to run: $*" >&2; exit 2; }
 
@@ -54,6 +59,7 @@ finish() {
 }
 fail() { finish "fail $TODAY $1 $LOG" 1 "FAILED at step $1 (log: $LOG)"; }
 
+rm -f "$RESULT_KEEP"
 { echo "=== canary $(date -Is) in $dir"; } >>"$LOG"
 git -C "$dir" fetch -q origin >>"$LOG" 2>&1 || fail fetch
 git -C "$dir" reset -q --hard "$REF" >>"$LOG" 2>&1 || fail reset
@@ -71,20 +77,31 @@ fi
 
 export EMACSDIR="$dir/" DOOMDIR="${CONFIG%/}/" DOOM_LITE_CONFIG="$CONFIG"
 unset DOOMLOCALDIR DOOMPROFILE
-out=$(mktemp)
-trap 'rm -f "$out"' EXIT
-"$dir/bin/doom" bump --canary 2>&1 </dev/null | tee "$out" >>"$LOG"
-rc=${PIPESTATUS[0]}
+result=$(mktemp)
+rm -f "$result"
+trap 'rm -f "$result" "$RESULT_KEEP.tmp"' EXIT
+# Keep the result for the CI summary even when a later step fails.
+keep_result() { [[ -f $result ]] && cp "$result" "$RESULT_KEEP.tmp" && mv "$RESULT_KEEP.tmp" "$RESULT_KEEP"; }
+# run_step NAME COMMAND...: run one step, appending to the log; fail with its name if it fails.
+run_step() {
+  local name=$1
+  shift
+  echo "## canary step: $name" >>"$LOG"
+  "$@" </dev/null >>"$LOG" 2>&1 || { keep_result; fail "$name"; }
+}
 
-if [[ $rc -ne 0 ]]; then
-  step=$(grep -o "^$STEP_MARKER.*" "$out" | tail -n 1)
-  step=${step#"$STEP_MARKER"}
-  # No marker means the bump itself failed (resolve, rewrite or verify).
-  fail "${step:-bump}"
-fi
-n=$(grep -Eo '[0-9]+ of [0-9]+ repos have updates' "$out" | tail -n 1 | cut -d' ' -f1)
-if [[ -z $n ]]; then
-  grep -q 'All pins are current' "$out" || fail bump
+DOOM_CANARY_RESULT=$result "$dir/bin/doom" bump --canary >>"$LOG" 2>&1 </dev/null
+rc=$?
+n=$(canary_result_get "$result" updated)
+if [[ $rc -ne 0 || -z $n ]]; then fail bump; fi
+keep_result
+
+# Run even when nothing bumped, to catch config and environment drift.
+run_step sync "$dir/bin/doom" -! sync
+run_step smoke env DOOM_LITE_CONFIG="$CONFIG" "$dir/tests/smoke.sh"
+run_step tests env DOOM_LAYOUT_FIXTURE_SKIP=1 "$dir/tests/run.sh"
+
+if [[ $n -eq 0 ]]; then
   finish "no-updates $TODAY" 0 "no updates"
 fi
 finish "ok $TODAY $n updated" 0 "ok, $n repos updated, all steps passed"
