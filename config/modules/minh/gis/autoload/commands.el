@@ -42,7 +42,7 @@ the module at point."
 ;;;###autoload
 (defun gis/delete-branch()
   (interactive)
-  (let ((branch (gis--read-branch "Branch to delete: ")))
+  (let ((branch (gis--read-branch "Branch to delete: " t)))
     (unless (yes-or-no-p (format "Delete branch %s in all modules? " branch))
       (user-error "Aborted"))
     (gis--call-gis-shell (format "yes | %s rm %s" gis-program
@@ -52,7 +52,7 @@ the module at point."
 ;;;###autoload
 (defun gis/push(&rest args)
   (interactive)
-  (let ((branch-name (gis--read-branch "Branch to push: ")))
+  (let ((branch-name (gis--read-branch "Branch to push: " t)))
     (gis--call-gis-function
      (append (list "push" branch-name "--no-interactive")
              ;; transient hands its arguments back as "-f ", trailing space

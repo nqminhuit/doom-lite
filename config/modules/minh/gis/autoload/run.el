@@ -184,11 +184,12 @@ spliced into the middle of the document and make it unparsable."
         (set-process-query-on-exit-flag errproc nil)
         (set-process-sentinel errproc #'ignore)))))
 
-(defun gis--read-branch (prompt)
-  "Read one of the branches known to gis, prompting with PROMPT."
+(defun gis--read-branch (prompt &optional require-match)
+  "Read a branch, prompting with PROMPT and offering the local branches gis knows.
+Unless REQUIRE-MATCH, any name is accepted, e.g. a branch that exists only on origin."
   (let ((completion-ignore-case t)
         (default-directory (gis--get-gis-marker)))
-    (completing-read prompt (gis--branches) nil t)))
+    (completing-read prompt (gis--branches) nil require-match)))
 
 (defun gis--branches ()
   "Return the branch names known to gis, for completion.
