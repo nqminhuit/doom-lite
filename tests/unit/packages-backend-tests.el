@@ -347,6 +347,63 @@
   (pb-test--stage-1 (pb-test--decl 'bad pb-test-pin-2 '(:repo "o/good")) "different commit"))
 
 
+(ert-deftest pb-test-host-unknown-host-fails-before-fetch ()
+  (pb-test--stage-1 `(bad :pin ,pb-test-pin-1 :recipe (:host gitlab :repo "o/a")
+                          :declared-in ,pb-test-packages-file)
+                    "unknown recipe :host"))
+
+
+;;; Recipe hosts and their urls
+
+(defconst pb-test-host-repo "o/a")
+
+(defun pb-test--homepage (name host repo)
+  "NAME's `doom-package-homepage' for a recipe on HOST at REPO, with a fresh cache."
+  (let ((doom-packages (list (list name :pin pb-test-pin-1 :declared-in pb-test-packages-file
+                                   :recipe (list :host host :repo repo)))))
+    (put name 'homepage nil)
+    (cl-letf (((symbol-function 'doom-initialize-packages) #'ignore))
+      (doom-package-homepage name))))
+
+(ert-deftest pb-test-host-recipe-host-defaults-to-github ()
+  (should (eq (doom-packages--recipe-host `(:repo ,pb-test-host-repo)) 'github))
+  (should (eq (doom-packages--recipe-host `(:host codeberg :repo ,pb-test-host-repo)) 'codeberg)))
+
+(ert-deftest pb-test-host-known-host-falls-back-to-github ()
+  (should (eq (doom-packages--known-host nil) 'github))
+  (should (eq (doom-packages--known-host 'github) 'github))
+  (should (eq (doom-packages--known-host 'codeberg) 'codeberg))
+  (should (eq (doom-packages--known-host 'gitlab) 'github)))
+
+(ert-deftest pb-test-host-urls-per-kind ()
+  (let ((doom-packages-host-urls nil))
+    (should (equal (doom-packages--host-url 'github :web pb-test-host-repo) "https://github.com/o/a"))
+    (should (equal (doom-packages--host-url 'github :clone pb-test-host-repo) "https://github.com/o/a.git"))
+    (should (equal (doom-packages--host-url 'github :compare pb-test-host-repo "aaa" "bbb")
+                   "https://github.com/o/a/compare/aaa...bbb"))
+    (should (equal (doom-packages--host-url 'codeberg :web pb-test-host-repo) "https://codeberg.org/o/a"))
+    (should (equal (doom-packages--host-url 'codeberg :clone pb-test-host-repo) "https://codeberg.org/o/a.git"))
+    (should (equal (doom-packages--host-url 'codeberg :compare pb-test-host-repo "aaa" "bbb")
+                   "https://codeberg.org/o/a/compare/aaa...bbb"))))
+
+(ert-deftest pb-test-host-unknown-host-url-is-an-error ()
+  (should (string-match-p "unknown recipe :host gitlab"
+                          (error-message-string
+                           (should-error (doom-packages--host-url 'gitlab :web pb-test-host-repo)
+                                         :type 'error)))))
+
+(ert-deftest pb-test-host-urls-override-clone-only ()
+  (let ((doom-packages-host-urls '((github . "file:///x/%s.git"))))
+    (should (equal (doom-packages--host-url 'github :clone pb-test-host-repo) "file:///x/o/a.git"))
+    (should (equal (doom-packages--host-url 'github :web pb-test-host-repo) "https://github.com/o/a"))))
+
+(ert-deftest pb-test-host-homepage-uses-host-table ()
+  (should (equal (pb-test--homepage 'pb-test-hp-codeberg 'codeberg "owner/name")
+                 "https://codeberg.org/owner/name"))
+  (should (equal (pb-test--homepage 'pb-test-hp-github 'github "owner/name")
+                 "https://github.com/owner/name")))
+
+
 ;;; Stage 2: after checkout, before any build
 
 (defun pb-test--stage-2 (requires extra-decls regexp)
