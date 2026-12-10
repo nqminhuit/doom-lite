@@ -150,10 +150,9 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
                            :packages (plist-get plist :packages)
                            :old (plist-get plist :pin) :new sha
                            :files (delete-dups files)
-                           :url (format "https://%s/%s/compare/%s...%s"
-                                        (if (eq (plist-get recipe :host) 'codeberg)
-                                            "codeberg.org" "github.com")
-                                        (plist-get recipe :repo) (plist-get plist :pin) sha))
+                           :url (doom-packages--host-url
+                                  (doom-packages--known-host (plist-get recipe :host))
+                                  :compare (plist-get recipe :repo) (plist-get plist :pin) sha))
                      updates)))))
     (list (nreverse updates) (length repos) (nreverse failed))))
 
@@ -209,7 +208,7 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
             "\n\n"
             (mapconcat (lambda (up)
                          (format "- %s: %s -> %s"
-                                 (mapconcat #'symbol-name (plist-get up :packages) ", ")
+                                 (doom-packages--package-names up)
                                  (doom-packages--abbrev (plist-get up :old))
                                  (doom-packages--abbrev (plist-get up :new))))
                        updates "\n"))))
@@ -218,7 +217,7 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
   "Commit the pins UPDATES wrote, one commit per repo; nothing is pushed here.
 Returns a list of (:dir :sha :pushed :files) plists, which is recorded for rollback.
 Pushing waits for `doom-packages-push-bump', after the bump passed the smoke test."
-  (let ((files (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
+  (let ((files (doom-packages--bump-files updates))
         groups commits)
     (dolist (file files)
       (let ((top (or (doom-packages--toplevel file) (user-error "%s is not in a git work tree" file))))
@@ -297,16 +296,13 @@ Returns non-nil if something was pushed; signals a `user-error' (after warning) 
               (progn (setq failed t)
                      (print! (warn "Bump commit %s is no longer in %s's history; not pushing. Run git push there yourself if that's intended")
                              (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir)))
-            (let ((push (doom-packages--user-git dir "push")))
-              (if (zerop (car push))
-                  (progn (plist-put c :pushed t)
-                         (setq pushed t)
-                         (print! (success "Pushed %s in %s") (doom-packages--abbrev (plist-get c :sha))
-                                 (abbreviate-file-name dir))
-                         (print! "Restart Emacs and test. If something broke: doom rollback."))
-                (setq failed t)
-                (print! (warn "git push failed: %s; the commit is local, run git push in %s")
-                        (cdr push) (abbreviate-file-name dir)))))))
+            (if (doom-packages--push-or-warn dir "commit")
+                (progn (plist-put c :pushed t)
+                       (setq pushed t)
+                       (print! (success "Pushed %s in %s") (doom-packages--abbrev (plist-get c :sha))
+                               (abbreviate-file-name dir))
+                       (print! "Restart Emacs and test. If something broke: doom rollback."))
+              (setq failed t)))))
       (when pushed (doom-packages--rollback-save record))
       (when failed (user-error "The bump commit is not pushed")))
     pushed))
@@ -358,6 +354,18 @@ The canary driver reads it."
               ((not (string-empty-p file))))
     (doom-packages--write-canary-result file updates total)))
 
+(defun doom-packages--package-names (plist)
+  "PLIST's :packages as a comma-separated string."
+  (mapconcat #'symbol-name (plist-get plist :packages) ", "))
+
+(defun doom-packages--push-or-warn (dir what)
+  "Run git push in DIR; return non-nil on success, else warn that WHAT is only local."
+  (let ((push (doom-packages--user-git dir "push")))
+    (or (zerop (car push))
+        (progn (print! (warn "git push failed: %s; the %s is local, run git push in %s")
+                       (cdr push) what (abbreviate-file-name dir))
+               nil))))
+
 (defun doom-packages--bump-files (updates)
   "The packages.el files UPDATES will rewrite."
   (delete-dups (apply #'append (mapcar (lambda (up) (plist-get up :files)) updates))))
@@ -372,7 +380,7 @@ The canary driver reads it."
   (doom-packages--check-clean (doom-packages--bump-files updates))
   (dolist (up updates)
     (print! (item "%s: %s -> %s (%s)")
-            (mapconcat #'symbol-name (plist-get up :packages) ", ")
+            (doom-packages--package-names up)
             (doom-packages--abbrev (plist-get up :old))
             (doom-packages--abbrev (plist-get up :new))
             (mapconcat #'doom-packages--short-path (plist-get up :files) ", "))
@@ -439,7 +447,7 @@ Returns non-nil if it wrote pins. Does not sync."
     (pcase-let ((`(,in . ,out) (doom-packages--split-in-tree updates)))
       (dolist (up out)
         (print! (item "skipped (pinned outside doom-lite): %s")
-                (mapconcat #'symbol-name (plist-get up :packages) ", ")))
+                (doom-packages--package-names up)))
       (setq updates in))
     (if (null updates)
         (progn
@@ -627,7 +635,7 @@ Does nothing if HEAD did not move, so an earlier record stays."
 (defun doom-packages--print-bump-repos (record)
   (pcase-dolist (`(,_repo . ,plist) (plist-get record :repos))
     (print! (item "%s: %s -> %s")
-            (mapconcat #'symbol-name (plist-get plist :packages) ", ")
+            (doom-packages--package-names plist)
             (doom-packages--abbrev (plist-get plist :new))
             (doom-packages--abbrev (plist-get plist :old)))))
 
@@ -714,10 +722,7 @@ Does nothing if HEAD did not move, so an earlier record stays."
           (print! (warn "The bump and its revert are both local and unpushed in %s")
                   (abbreviate-file-name dir)))
         (when (and (eq action 'revert-pushed) (doom-packages--own-checkout-p dir))
-          (let ((push (doom-packages--user-git dir "push")))
-            (unless (zerop (car push))
-              (print! (warn "git push failed: %s; the revert is local, run git push in %s")
-                      (cdr push) (abbreviate-file-name dir)))))))
+          (doom-packages--push-or-warn dir "revert"))))
     (dolist (c drops)
       (let* ((dir (plist-get c :dir))
              (result (doom-packages--user-git dir "reset" "--keep" (concat (plist-get c :sha) "^"))))

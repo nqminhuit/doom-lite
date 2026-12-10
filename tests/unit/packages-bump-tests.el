@@ -495,6 +495,42 @@
             (should (equal (cadr err) "Pin is 100%"))))
       (delete-file file))))
 
+(ert-deftest pbt-package-names-joins-packages ()
+  (should (equal (doom-packages--package-names '(:packages (a b))) "a, b"))
+  (should (equal (doom-packages--package-names '(:packages (a))) "a")))
+
+(ert-deftest pbt-push-or-warn-pushes-new-commit ()
+  (pbt--with-env
+    (let ((dir (concat pbt--root "clone/")))
+      (pbt--write (concat dir "f.el") "x\n")
+      (pbt--prepare (concat dir "f.el"))
+      (pbt--write (concat dir "g.txt") "y\n")
+      (pbt--git dir "add" "-A")
+      (pbt--git dir "commit" "--quiet" "-m" "New")
+      (should (doom-packages--push-or-warn dir "commit"))
+      (should (equal (pbt--remote-head dir) (pbt--head dir))))))
+
+(ert-deftest pbt-push-or-warn-failure-returns-nil-and-warns ()
+  (pbt--with-env
+    (let ((dir (concat pbt--root "clone/")))
+      (pbt--write (concat dir "f.el") "x\n")
+      (pbt--prepare (concat dir "f.el"))
+      (pbt--git dir "remote" "set-url" "origin" (concat pbt--root "missing.git"))
+      (should-not (doom-packages--push-or-warn dir "revert"))
+      (should (string-match-p "git push failed:" (pbt--output)))
+      (should (string-match-p "the revert is local, run git push in" (pbt--output))))))
+
+(ert-deftest pbt-bump-plan-codeberg-compare-url ()
+  (pbt--with-env
+    (let* ((old pbt-old)
+           (new (pbt--commit "a")))
+      (pbt--write pbt--module-file
+                  (concat "(package! a\n  :recipe (:host codeberg :repo \"o/a\")\n  :pin \"" pbt-old "\")\n"))
+      (setq doom-packages (pbt--read-files))
+      (let ((updates (car (doom-packages--bump-plan nil))))
+        (should (equal (plist-get (car updates) :url)
+                       (format "https://codeberg.org/o/a/compare/%s...%s" old new)))))))
+
 (ert-deftest active-install-p/xdg-dir-matches ()
   (pbt--with-home
     (let* ((cfg (concat pbt--home "cfg/"))
