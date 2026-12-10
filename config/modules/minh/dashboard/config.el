@@ -32,7 +32,7 @@
 
 (defun m--startup-calendar ()
   "Insert a clock and the current month's calendar."
-  (require 'calendar)
+  (require 'time-date)
   (insert "\n")
   (m--insert-centered
    (propertize (format-time-string "🕒 %H:%M") 'face 'font-lock-keyword-face))
@@ -41,14 +41,16 @@
          (today-day (nth 3 time))
          (month (nth 4 time))
          (year (nth 5 time))
-         (days-in-month (calendar-last-day-of-month month year))
-         (first-day (calendar-day-of-week (list month 1 year)))
+         (days-in-month (date-days-in-month year month))
+         ;; Plain time functions on purpose: requiring `calendar' costs startup time.
+         (month-start (encode-time (list 0 0 12 1 month year)))
+         (first-day (decoded-time-weekday (decode-time month-start)))
          (padding "    ")
          (line "")
          (col 0)
          (day 1))
     (m--insert-centered
-     (propertize (format "🗓️ %s %d" (calendar-month-name month) year)
+     (propertize (format "🗓️ %s %d" (format-time-string "%B" month-start) year)
                  'face 'font-lock-constant-face))
     (insert "\n")
     (m--insert-centered "Su  Mo  Tu  We  Th  Fr  Sa")
