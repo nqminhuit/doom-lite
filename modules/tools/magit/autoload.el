@@ -176,14 +176,20 @@ Stale buffers are reverted when they are switched to, assuming they haven't been
 modified. The `vc' refresh of visible buffers is deferred to idle time."
   (when +magit-auto-revert
     (let ((visible-buffers (doom-visible-buffers nil t))
+          ;; Outside a magit buffer (frame switch) the current buffer says nothing
+          ;; about which repo a visible buffer is in, so judge each against its own.
+          (per-buffer (not (derived-mode-p 'magit-mode)))
           to-refresh)
       (cl-incf magit-auto-revert-counter)
       ;; Prime the toplevel cache from the repo magit just refreshed.
-      (magit-auto-revert-repository-buffer-p (current-buffer))
+      (unless per-buffer
+        (magit-auto-revert-repository-buffer-p (current-buffer)))
       (dolist (buffer (buffer-list))
         (when (+magit--revertable-buffer-p buffer)
           (if (memq buffer visible-buffers)
               (progn
+                (when per-buffer
+                  (cl-incf magit-auto-revert-counter))
                 (when (+magit--revert-buffer buffer t)
                   (push buffer to-refresh))
                 (cl-callf2 delq buffer visible-buffers)) ; hasten future lookups
