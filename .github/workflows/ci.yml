@@ -67,6 +67,8 @@ jobs:
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
+    # Not on PRs: it re-runs the whole suite; master pushes and manual runs keep the report fresh.
+    if: github.event_name != 'pull_request'
     # Informational for now: instrumentation must never block a merge.
     continue-on-error: true
 
