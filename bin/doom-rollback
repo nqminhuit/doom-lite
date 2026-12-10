@@ -4,6 +4,7 @@
 ;;; Code:
 
 (require 'doom-packages)
+(require 'doom-packages-bump)
 
 (defcli! rollback ()
   "Undo the last 'doom bump' or 'doom up', then sync.
