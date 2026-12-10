@@ -1,5 +1,8 @@
 ;;; lisp/lib/ui.el -*- lexical-binding: t; -*-
 
+(defvar posframe--frame)
+(declare-function posframe--kill-buffer "posframe")
+
 ;;
 ;;; * Public library
 
