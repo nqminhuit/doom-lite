@@ -143,7 +143,19 @@
            ;; Handle any operation we don’t know about.
            (t (+java--jdt-fallback operation args)))))))
 
-  (add-to-list 'file-name-handler-alist '("\\`jdt://" . +java/eglot-jdt-uri-handler)))
+  (add-to-list 'file-name-handler-alist '("\\`jdt://" . +java/eglot-jdt-uri-handler))
+
+  ;; `find-file-name-handler' prefers the handler whose regexp matches latest in
+  ;; the name, so once tramp-archive loads it wins on the `.jar/' inside
+  ;; dependency URIs.  Hand those names back to our handler.
+  (defun +java--jdt-before-tramp-archive (fn operation &rest args)
+    (let ((name (apply #'tramp-file-name-for-operation operation args)))
+      (if (and (stringp name) (string-prefix-p "jdt://" name))
+          (apply #'+java/eglot-jdt-uri-handler operation args)
+        (apply fn operation args))))
+
+  (with-eval-after-load 'tramp-archive
+    (advice-add 'tramp-archive-file-name-handler :around #'+java--jdt-before-tramp-archive)))
 
 
 (with-eval-after-load 'dape
