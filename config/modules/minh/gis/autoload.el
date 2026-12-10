@@ -225,6 +225,12 @@ spliced into the middle of the document and make it unparsable."
         (set-process-query-on-exit-flag errproc nil)
         (set-process-sentinel errproc #'ignore)))))
 
+(defun gis--read-branch (prompt)
+  "Read one of the branches known to gis, prompting with PROMPT."
+  (let ((completion-ignore-case t)
+        (default-directory (gis--get-gis-marker)))
+    (completing-read prompt (gis--branches) nil t)))
+
 (defun gis--branches ()
   "Return the branch names known to gis, for completion.
 Synchronous by necessity -- the caller prompts with the result."
@@ -850,10 +856,7 @@ the module at point."
 ;;;###autoload
 (defun gis/delete-branch()
   (interactive)
-  (let* ((completion-ignore-case t)
-         (default-directory (gis--get-gis-marker))
-         (branches (gis--branches))
-         (branch (completing-read "Branch to delete: " branches nil t)))
+  (let ((branch (gis--read-branch "Branch to delete: ")))
     (unless (yes-or-no-p (format "Delete branch %s in all modules? " branch))
       (user-error "Aborted"))
     (gis--call-gis-shell (format "yes | %s rm %s" gis-program
@@ -863,11 +866,7 @@ the module at point."
 ;;;###autoload
 (defun gis/push(&rest args)
   (interactive)
-  (require 'consult)
-  (let* ((completion-ignore-case t)
-         (default-directory (gis--get-gis-marker))
-         (branches (gis--branches))
-         (branch-name (consult--read branches :prompt "Branch to push: ")))
+  (let ((branch-name (gis--read-branch "Branch to push: ")))
     (gis--call-gis-function
      (append (list "push" branch-name "--no-interactive" "--progress")
              ;; transient hands its arguments back as "-f ", trailing space
@@ -908,11 +907,7 @@ The status document already carries it, so this no longer has to ask git."
 (defun gis/prune-local-merged-branch()
   "Delete, in every module, local branches already merged into the chosen base branch."
   (interactive)
-  (require 'consult)
-  (let* ((completion-ignore-case t)
-         (default-directory (gis--get-gis-marker))
-         (branches (gis--branches))
-         (branch-name (consult--read branches :prompt "Base branch: ")))
+  (let ((branch-name (gis--read-branch "Base branch: ")))
     (gis--call-gis-function (list "prune" branch-name "--progress") "pruning")))
 
 ;;;###autoload
@@ -965,11 +960,7 @@ The status document already carries it, so this no longer has to ask git."
 
 (transient-define-suffix gis--checkout-dispatch(branch)
   :description "gis checkout branch"
-  (interactive
-   (let* ((completion-ignore-case t)
-          (default-directory (gis--get-gis-marker))
-          (branches (gis--branches)))
-     (list (completing-read "Checkout branch: " branches))))
+  (interactive (list (gis--read-branch "Checkout branch: ")))
   (gis--call-gis-function (list "co" branch "--progress") "checking out"))
 
 (transient-define-suffix gis--spin-out-dispatch()
@@ -994,11 +985,7 @@ The status document already carries it, so this no longer has to ask git."
 
 (transient-define-suffix gis--rebase-origin-dispatch(branch)
   :description "gis rebase origin"
-  (interactive
-   (let* ((completion-ignore-case t)
-          (default-directory (gis--get-gis-marker))
-          (branches (gis--branches)))
-     (list (completing-read "Rebase on branch: " branches))))
+  (interactive (list (gis--read-branch "Rebase on branch: ")))
   (gis--call-gis-function (list "rebase-origin" branch "--progress") "rebasing"))
 
 (transient-define-suffix gis--rebase-current-origin-dispatch()
