@@ -14,21 +14,21 @@
 (load (expand-file-name "utils/autoload.el" minh-tests--modules) nil t)
 (load (expand-file-name "gis/autoload/transients.el" minh-tests--modules) nil t)
 
-;;; mm--get-file-names
+;;; m-get-file-names
 
 (ert-deftest minh-file-names/keeps-paths-in-order ()
-  (should (equal (mapcar #'cdr (mm--get-file-names '("/p/src/a.el" "/p/b.el" "/q/c.el") "/p"))
+  (should (equal (mapcar #'cdr (m-get-file-names '("/p/src/a.el" "/p/b.el" "/q/c.el") "/p"))
                  '("/p/src/a.el" "/p/b.el" "/q/c.el"))))
 
 (ert-deftest minh-file-names/shows-the-directory-relative-to-the-project ()
-  (let ((display (mapcar #'car (mm--get-file-names '("/p/src/a.el" "/p/b.el" "/q/c.el") "/p"))))
+  (let ((display (mapcar #'car (m-get-file-names '("/p/src/a.el" "/p/b.el" "/q/c.el") "/p"))))
     (should (string-prefix-p "a.el " (nth 0 display)))
     (should (string-suffix-p " src/" (nth 0 display)))
     (should (string-suffix-p " ./" (nth 1 display)))
     (should (string-suffix-p " ../q/" (nth 2 display)))))
 
 (ert-deftest minh-file-names/bare-names-have-no-directory-column ()
-  (should (equal (mm--get-file-names '("README.md") "/p") '(("README.md" . "README.md")))))
+  (should (equal (m-get-file-names '("README.md") "/p") '(("README.md" . "README.md")))))
 
 ;;; prot-common-crm-exclude-selected-p
 
@@ -862,5 +862,114 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                      (gis--call-gis-shell "exit 3" "rm")
                      (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
                    '("gis rm..." "gis rm failed (status 3)")))))
+;;; utils, auto-modes, pulsar, flymake and real-buffer config
+
+(load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
+(th-load-core)
+
+(defvar doom-first-input-hook nil)
+(defvar doom-real-buffer-p nil)
+(defvar pulsar-pulse-functions nil)
+
+(defun minh-tests--config-text (rel)
+  "The text of REL, relative to the config dir."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name rel (tcd-config-dir)))
+    (buffer-string)))
+
+(defconst minh-tests--old-helper-names
+  '("mm--get-file-names" "m--open-lines" "m--drag-line" "m--truncate-my-project-path"))
+
+(ert-deftest minh-utils/old-helper-names-are-gone-from-config ()
+  (let (hits)
+    (dolist (file (directory-files-recursively (tcd-config-dir) ""))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (dolist (name minh-tests--old-helper-names)
+          (goto-char (point-min))
+          (when (search-forward name nil t)
+            (push (format "%s: %s" file name) hits)))))
+    (should-not hits)))
+
+(ert-deftest minh-utils/renamed-helpers-are-defined ()
+  (dolist (fn '(m-get-file-names m-truncate-my-project-path m-open-lines m-drag-line
+                m-mark-real-buffer-h))
+    (should (fboundp fn))))
+
+(defun minh-tests--auto-mode (file)
+  (assoc-default file auto-mode-alist #'string-match-p))
+
+(ert-deftest minh-majormodes/module-registers-its-auto-mode-entries ()
+  (let ((auto-mode-alist auto-mode-alist))
+    (load (expand-file-name "modules/minh/majormodes/config.el" (tcd-config-dir)) nil t)
+    (should (eq (minh-tests--auto-mode "/p/deploy.ps1") 'm-powershell-mode))
+    (should (eq (minh-tests--auto-mode "/p/tool.psm1") 'm-powershell-mode))
+    (should (eq (minh-tests--auto-mode "/p/api.proto") 'm-proto-mode))
+    (should (eq (minh-tests--auto-mode "/p/Containerfile") 'containerfile-mode))
+    (should (eq (minh-tests--auto-mode "/p/Dockerfile.prod") 'containerfile-mode))))
+
+(ert-deftest minh-majormodes/root-config-no-longer-registers-them ()
+  (let ((text (minh-tests--config-text "config.el")))
+    (dolist (mode '("m-powershell-mode" "m-proto-mode" "containerfile-mode"))
+      (should-not (string-match-p (regexp-quote mode) text)))))
+
+(defconst minh-tests--pulsar-functions
+  '(+lookup/definition +lookup/implementations
+    +workspace/switch-to-0 +workspace/switch-to-1 +workspace/switch-to-2
+    +workspace/switch-to-3 +workspace/switch-to-4 +workspace/switch-to-5
+    +workspace/switch-to-6 +workspace/switch-to-7 +workspace/switch-to-8
+    kill-current-buffer evil-jump-backward evil-jump-forward evil-jump-item
+    evil-window-down evil-window-up evil-window-left evil-window-right
+    evil-window-top evil-window-middle evil-window-bottom find-file
+    consult-bookmark keyboard-quit evil-switch-to-windows-last-buffer))
+
+(ert-deftest minh-pulsar/root-config-no-longer-enables-pulsar ()
+  (should-not (string-match-p "pulsar-global-mode" (minh-tests--config-text "config.el"))))
+
+(defun minh-tests--load-pulsar-config ()
+  "Load the pulsar module config with `pulsar' provided, so its `with-eval-after-load' runs."
+  (let ((had (featurep 'pulsar)))
+    (unless had (provide 'pulsar))
+    (unwind-protect
+        (load (expand-file-name "modules/minh/pulsar/config.el" (tcd-config-dir)) nil t)
+      (unless had (setq features (delq 'pulsar features))))))
+
+(ert-deftest minh-pulsar/module-enables-global-mode-on-first-input ()
+  (let ((doom-first-input-hook nil))
+    (minh-tests--load-pulsar-config)
+    (should (memq #'pulsar-global-mode doom-first-input-hook))))
+
+(ert-deftest minh-pulsar/pulse-functions-keep-the-workspace-and-jump-commands ()
+  (let ((pulsar-pulse-functions nil))
+    (minh-tests--load-pulsar-config)
+    ;; `add-to-list' prepends, so the final list is the reverse of the order it was built in.
+    (should (equal pulsar-pulse-functions (reverse minh-tests--pulsar-functions)))))
+
+(ert-deftest minh-eglot/flymake-bang-suppressed-for-every-diagnostic-type ()
+  (require 'flymake)
+  (require 'eglot)
+  (let ((flymake-indicator-type 'margins))
+    (load (expand-file-name "modules/minh/eglot/config.el" (tcd-config-dir)) nil t)
+    (dolist (type '(flymake-error flymake-warning flymake-note
+                    eglot-error eglot-warning eglot-note))
+      (let ((cell (assq 'before-string (get type 'flymake-overlay-control))))
+        (should cell)
+        (should-not (cdr cell))))
+    (should-not flymake-indicator-type)))
+
+(ert-deftest minh-eglot/root-config-no-longer-touches-flymake ()
+  (should-not (string-match-p "flymake" (minh-tests--config-text "config.el"))))
+
+(ert-deftest minh-real-buffer/helper-marks-only-the-current-buffer ()
+  (with-temp-buffer
+    (m-mark-real-buffer-h)
+    (should (buffer-local-value 'doom-real-buffer-p (current-buffer)))
+    (should-not (default-value 'doom-real-buffer-p))))
+
+(ert-deftest minh-real-buffer/mode-hooks-use-the-helper ()
+  (dolist (rel '("modules/minh/gis/config.el" "modules/minh/keybindings/config.el"))
+    (let ((text (minh-tests--config-text rel)))
+      (should (string-match-p "#'m-mark-real-buffer-h" text))
+      (should-not (string-match-p "setq-local[ \t\n]+doom-real-buffer-p" text)))))
 
 ;;; minh-modules-tests.el ends here

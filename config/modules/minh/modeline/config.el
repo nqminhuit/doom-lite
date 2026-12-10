@@ -88,11 +88,11 @@ while ordinary buffers only ever compute once.")
 
 (defun prot-modeline--project-root ()
   "Return the display-ready project-root segment for this buffer.
-`m--truncate-my-project-path' walks the filesystem with
+`m-truncate-my-project-path' walks the filesystem with
 `locate-dominating-file' (~0.5-1.2ms), so it must never run from
 redisplay directly."
   ;; Keyed on the buffer name as well as the directory: when no project
-  ;; marker is found `m--truncate-my-project-path' falls back to the buffer
+  ;; marker is found `m-truncate-my-project-path' falls back to the buffer
   ;; name, and that fallback gets cached too -- so a `rename-buffer' would
   ;; otherwise show the stale name forever.
   (let ((key (cons default-directory (buffer-name))))
@@ -103,14 +103,14 @@ redisplay directly."
                        (propertize
                         ;; Never stat a remote path from redisplay.
                         (or (file-remote-p default-directory 'host)
-                            (m--truncate-my-project-path))
+                            (m-truncate-my-project-path))
                         'face 'dired-directory)))))))
 
 (dolist (hook '(find-file-hook after-save-hook after-revert-hook))
   (add-hook hook #'prot-modeline--update-branch)
   (add-hook hook #'prot-modeline--update-project))
 (with-eval-after-load 'magit
-  ;; Also drops the project cache: `m--truncate-my-project-path' caches its
+  ;; Also drops the project cache: `m-truncate-my-project-path' caches its
   ;; `(buffer-name)' fallback when no marker was found, so a repo created
   ;; after the buffer was opened would never show up otherwise.
   (add-hook 'magit-post-refresh-hook #'prot-modeline--update-branch)

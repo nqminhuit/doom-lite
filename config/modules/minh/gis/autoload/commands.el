@@ -126,7 +126,7 @@ The status document already carries it, so this no longer has to ask git."
          ;; they are relative to.  Was "", which resolved to the same thing
          ;; only by way of `file-relative-name' falling back on
          ;; `default-directory'.
-         (candidates (mm--get-file-names raw-candidates default-directory))
+         (candidates (m-get-file-names raw-candidates default-directory))
          (selected (consult--read candidates
                                   :lookup (lambda (selected &rest _) (cdr (assoc selected candidates)))
                                   :group

@@ -19,12 +19,7 @@
 
 (with-eval-after-load 'evil
   (setq +evil-want-o/O-to-continue-comments nil)
-  (evil-set-initial-state 'shell-mode 'normal)
-  ;; `evil-change-without-register' is defined in minh/utils/config.el, also
-  ;; behind `with-eval-after-load 'evil'.  `define-key' only stores the symbol,
-  ;; so whichever of the two after-load forms runs first is irrelevant.
-  (define-key evil-normal-state-map (kbd "c") #'evil-change-without-register)
-  (define-key evil-visual-state-map (kbd "c") #'evil-change-without-register))
+  (evil-set-initial-state 'shell-mode 'normal))
 
 (with-eval-after-load 'vertico
   (setq
@@ -61,14 +56,6 @@
    eshell-history-size 5000
    eshell-buffer-maximum-lines 5000
    eshell-scroll-to-bottom-on-input t))
-
-(with-eval-after-load 'flymake
-  ;; The modeline already counts diagnostics, so suppress flymake's inline "!" indicator
-  ;; (an explicit nil in `flymake-overlay-control' survives; eglot types: modules/minh/eglot).
-  (dolist (category '(flymake-error flymake-warning flymake-note))
-    (setf (alist-get 'before-string (get category 'flymake-overlay-control)) nil))
-  ;; Keeps `flymake--resize-margins' from ever touching the margins.
-  (setopt flymake-indicator-type nil))
 
 ;;; Hooks
 (with-eval-after-load 'magit
@@ -108,15 +95,10 @@
                 ("\\.ini\\'" . conf-windows-mode)
                 ("\\.env\\'" . conf-mode)
                 ("/Caddyfile\\'" . conf-mode)
-                ("/\\(?:Docker\\|Container\\)file\\(?:\\.[^/]*\\)?\\'" . containerfile-mode)
-                ("\\.dockerfile\\'" . containerfile-mode)
-                ("\\.proto\\'" . m-proto-mode)
-                ("\\.ps\\(?:1\\|m1\\|d1\\)\\'" . m-powershell-mode)
                 ("\\.uc\\'" . c++-ts-mode)
                 ("\\.log\\'" . prog-mode)))
   (add-to-list 'auto-mode-alist mode))
 
-(add-hook 'doom-first-input-hook #'pulsar-global-mode)
 (add-hook 'doom-first-file-hook #'editorconfig-mode)
 
 (add-hook! (help-mode
