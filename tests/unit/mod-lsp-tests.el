@@ -221,12 +221,38 @@
     (funcall '+lookup--init-eglot--managed-mode-handlers-h)
     (should-not (local-variable-p '+lookup-definition-functions))))
 
+;;; +lsp--other-live-servers-p
+
+(defun mlsp--servers (&rest pairs)
+  "Return a fresh `eglot--servers-by-project' hash built from PAIRS (project server...)."
+  (let ((table (make-hash-table :test 'equal)))
+    (while pairs
+      (puthash (pop pairs) (pop pairs) table))
+    table))
+
+(ert-deftest mod-lsp/other-live-servers-ignores-the-server-itself ()
+  (let ((eglot--servers-by-project (mlsp--servers "proj" '(srv))))
+    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_) t)))
+      (should-not (+lsp--other-live-servers-p 'srv)))))
+
+(ert-deftest mod-lsp/other-live-servers-finds-a-running-peer ()
+  (let ((eglot--servers-by-project (mlsp--servers "proj" '(srv) "other" '(peer))))
+    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (s) (memq s '(srv peer)))))
+      (should (+lsp--other-live-servers-p 'srv)))))
+
+(ert-deftest mod-lsp/other-live-servers-skips-a-stopped-peer ()
+  (let ((eglot--servers-by-project (mlsp--servers "proj" '(srv) "other" '(peer))))
+    (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (s) (eq s 'srv))))
+      (should-not (+lsp--other-live-servers-p 'srv)))))
+
 ;;; Deferred shutdown advice
 
 (defmacro mlsp--with-shutdown-recorder (&rest body)
-  "Run BODY with `eglot-shutdown' replaced by a recorder (`shutdowns') and timers captured."
+  "Run BODY with `eglot-shutdown' replaced by a recorder (`shutdowns') and timers captured.
+`eglot--servers-by-project' is bound to an empty table (no other servers)."
   (declare (indent 0))
-  `(let (shutdowns timers (modes nil))
+  `(let (shutdowns timers (modes nil)
+         (eglot--servers-by-project (mlsp--servers)))
      (cl-letf (((symbol-function 'eglot-shutdown) (lambda (server) (push server shutdowns)))
                ((symbol-function 'eglot--managed-buffers) (lambda (_) nil))
                ((symbol-function '+lsp-optimization-mode) (lambda (&optional arg) (push arg modes)))
@@ -284,5 +310,24 @@
     (let ((+lsp-defer-shutdown 0))
       (mlsp--advised-shutdown)
       (should-not (advice--p (symbol-function 'eglot-shutdown))))))
+
+(ert-deftest mod-lsp/shutdown-keeps-optimization-while-another-server-runs ()
+  (mlsp--with-shutdown-recorder
+    (let ((+lsp-defer-shutdown 0))
+      (puthash "proj" '(srv) eglot--servers-by-project)
+      (puthash "other" '(peer) eglot--servers-by-project)
+      (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (s) (eq s 'peer))))
+        (mlsp--advised-shutdown))
+      (should (equal shutdowns '(srv)))
+      (should-not modes))))
+
+(ert-deftest mod-lsp/shutdown-disables-optimization-when-no-other-server-runs ()
+  (mlsp--with-shutdown-recorder
+    (let ((+lsp-defer-shutdown 0))
+      (puthash "proj" '(srv) eglot--servers-by-project)
+      (cl-letf (((symbol-function 'jsonrpc-running-p) (lambda (_) t)))
+        (mlsp--advised-shutdown))
+      (should (equal shutdowns '(srv)))
+      (should (equal modes '(-1))))))
 
 ;;; mod-lsp-tests.el ends here

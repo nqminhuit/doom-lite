@@ -28,6 +28,16 @@
 
   (set-debug-var! 'eglot-events-buffer-config '(:size 2000000 :format full))
 
+  (defun +lsp--other-live-servers-p (server)
+    "Return non-nil if a running eglot server other than SERVER exists."
+    (catch 'found
+      (maphash (lambda (_project servers)
+                 (dolist (s servers)
+                   (when (and (not (eq s server)) (jsonrpc-running-p s))
+                     (throw 'found t))))
+               eglot--servers-by-project)
+      nil))
+
   (defadvice! +lsp--defer-server-shutdown-a (fn &optional server)
     "Defer server shutdown for a few seconds.
 This gives the user a chance to open other project files before the server is
@@ -38,13 +48,15 @@ server an expensive restart when its buffer is reverted."
              (if (or (null +lsp-defer-shutdown)
                      (eq +lsp-defer-shutdown 0))
                  (prog1 (funcall fn server)
-                   (+lsp-optimization-mode -1))
+                   (unless (+lsp--other-live-servers-p server)
+                     (+lsp-optimization-mode -1)))
                (run-at-time
                 (if (numberp +lsp-defer-shutdown) +lsp-defer-shutdown 3)
                 nil (lambda (server)
                       (unless (eglot--managed-buffers server)
                         (prog1 (funcall fn server)
-                          (+lsp-optimization-mode -1))))
+                          (unless (+lsp--other-live-servers-p server)
+                            (+lsp-optimization-mode -1)))))
                 server)))
       (funcall fn server))))
 
