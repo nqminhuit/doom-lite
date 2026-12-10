@@ -1059,6 +1059,9 @@ Includes build dirs of other Emacs versions. Returns the number of dirs deleted.
                    (doom-packages--read-state))))
     (length dirs)))
 
+;; Unbound in builds without native compilation, such as CI's.
+(defvar comp-native-version-dir)
+
 ;;;###autoload
 (defun doom-packages-gc-eln ()
   "Delete native bytecode directories of other Emacs versions; return how many."
