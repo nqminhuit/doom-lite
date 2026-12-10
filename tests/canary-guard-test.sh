@@ -9,7 +9,7 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME=$TMP/home GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
   GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 mkdir -p "$HOME/.config/doom-lite" "$TMP/stubs"
-unset DOOM_CANARY_DIR DOOM_CANARY_REF DOOM_LITE_CONFIG XDG_STATE_HOME
+unset DOOM_CANARY_DIR DOOM_CANARY_REF DOOM_LITE_CONFIG DOOM_CANARY_RESULT XDG_STATE_HOME
 export XDG_STATE_HOME=$TMP/state
 
 # shellcheck disable=SC2016  # the stub must expand its own variables
@@ -17,25 +17,45 @@ printf '#!/bin/sh\n[ "$STUB_LIVE" = 1 ]\n' >"$TMP/stubs/emacsclient"
 chmod +x "$TMP/stubs/emacsclient"
 export PATH=$TMP/stubs:$PATH STUB_LIVE=0
 
-# Source checkout with an origin whose bin/doom is a stub driven by STUB_DOOM.
+# Each stub appends "STEP DOOM_CANARY_RESULT-or-unset" to $STUB_LOG, so the order and environment of the steps can be checked.
+calls=$TMP/calls
+export STUB_LOG=$calls
+
+# Source checkout with an origin whose steps are stubs: bin/doom (bump and sync), tests/smoke.sh and tests/run.sh.
 git init -q --bare -b master "$TMP/origin.git"
 src=$TMP/src
 git clone -q "$TMP/origin.git" "$src" 2>/dev/null
 mkdir -p "$src/bin" "$src/tests" "$src/config"
 touch "$src/config/init.el"
-cp "$ROOT/tests/canary.sh" "$src/tests/canary.sh"
+cp "$ROOT/tests/canary.sh" "$ROOT/tests/canary-result.sh" "$src/tests/"
 cat >"$src/bin/doom" <<'STUB'
 #!/bin/sh
-case "$STUB_DOOM" in
-  ok) echo "2 of 9 repos have updates"; echo "## canary step: sync"; echo "## canary step: smoke"; echo "## canary step: tests" ;;
-  none) echo "All pins are current"; echo "## canary step: sync"; echo "## canary step: smoke"; echo "## canary step: tests" ;;
-  nonesmoke) echo "All pins are current"; echo "## canary step: sync"; echo "## canary step: smoke"; exit 1 ;;
-  cfg) echo "$DOOMDIR" >"$STUB_OUT"; echo "All pins are current" ;;
-  smoke) echo "1 of 9 repos have updates"; echo "## canary step: sync"; echo "## canary step: smoke"; exit 1 ;;
-  bump) echo "Could not resolve everything"; exit 1 ;;
+case "$1" in
+  -!)
+    echo "sync ${DOOM_CANARY_RESULT-unset}" >>"$STUB_LOG"
+    exit "${STUB_SYNC:-0}" ;;
+  bump)
+    echo "bump ${DOOM_CANARY_RESULT-unset}" >>"$STUB_LOG"
+    case "$STUB_DOOM" in
+      ok) printf 'updated=2\ntotal=9\npin=alpha 1111 2222\npin=beta 3333 4444\n' >"$DOOM_CANARY_RESULT"; exit 0 ;;
+      none) printf 'updated=0\ntotal=9\n' >"$DOOM_CANARY_RESULT"; exit 0 ;;
+      cfg) printf 'updated=0\ntotal=9\n' >"$DOOM_CANARY_RESULT"; echo "$DOOMDIR" >"$STUB_OUT"; exit 0 ;;
+      noresult) exit 0 ;;
+      *) exit 1 ;;
+    esac ;;
 esac
 STUB
-chmod +x "$src/bin/doom"
+cat >"$src/tests/smoke.sh" <<'STUB'
+#!/bin/sh
+echo "smoke ${DOOM_CANARY_RESULT-unset}" >>"$STUB_LOG"
+exit "${STUB_SMOKE:-0}"
+STUB
+cat >"$src/tests/run.sh" <<'STUB'
+#!/bin/sh
+echo "tests ${DOOM_CANARY_RESULT-unset}" >>"$STUB_LOG"
+exit "${STUB_TESTS:-0}"
+STUB
+chmod +x "$src/bin/doom" "$src/tests/smoke.sh" "$src/tests/run.sh"
 git -C "$src" checkout -q -b master
 git -C "$src" add -A
 git -C "$src" commit -q -m init
@@ -50,6 +70,7 @@ fails=0
 check() {
   local name=$1 code=$2 want=$3 out rc
   shift 3
+  : >"$calls"
   out=$(env "$@" "$canary" 2>&1 </dev/null)
   rc=$?
   if [[ $rc -eq $code && $out == *"$want"* ]]; then
@@ -70,6 +91,17 @@ status_is() {
   got=$(cat "$state/last-status" 2>/dev/null)
   if [[ $got == "$1" ]]; then echo "ok   last-status: $1"; else echo "FAIL last-status '$got', want '$1'"; fails=$((fails + 1)); fi
 }
+# steps_are NAME WANT: the stubs must have run exactly the steps WANT (space-separated, in order).
+steps_are() {
+  local got
+  got=$(awk '{print $1}' "$calls" | paste -sd' ' -)
+  if [[ $got == "$2" ]]; then echo "ok   $1"; else echo "FAIL $1 (steps '$got', want '$2')"; fails=$((fails + 1)); fi
+}
+# only_bump_sees_result: sync, smoke and tests must not see DOOM_CANARY_RESULT; bump must.
+only_bump_sees_result() {
+  ! grep -v '^bump ' "$calls" | grep -qv ' unset$' && grep -q '^bump /' "$calls"
+}
+pins_kept() { grep -qx 'pin=alpha 1111 2222' "$state/last-result" && grep -qx 'pin=beta 3333 4444' "$state/last-result"; }
 today=$(date +%F)
 
 check "source checkout refused" 2 "source checkout" DOOM_CANARY_DIR="$src"
@@ -87,6 +119,9 @@ mkdir -p "$HOME/.config/doom-lite/.local/etc/tree-sitter"
 touch "$HOME/.config/doom-lite/.local/etc/tree-sitter/libtree-sitter-go.so"
 check "ok run" 0 "2 repos updated" STUB_DOOM=ok
 status_is "ok $today 2 updated"
+steps_are "ok run: bump, then sync, smoke and tests in order" "bump sync smoke tests"
+expect "ok run: steps do not see DOOM_CANARY_RESULT" only_bump_sees_result
+expect "ok run keeps the pin lines as last-result" pins_kept
 expect "worktree created" test -f "$dir/.git"
 expect "grammars are seeded from the live install" test -e "$dir/.local/etc/tree-sitter/libtree-sitter-go.so"
 mkdir "$TMP/grammars" && touch "$TMP/grammars/libtree-sitter-java.so"
@@ -97,15 +132,34 @@ expect "default config is the worktree's own" test "$(cat "$TMP/doomdir")" = "$d
 mkdir -p "$dir/.local" && touch "$dir/.local/keep" "$dir/junk"
 check "no-updates run" 0 "no updates" STUB_DOOM=none
 status_is "no-updates $today"
+steps_are "no-updates run still runs sync, smoke and tests" "bump sync smoke tests"
 expect "reset keeps .local" test -e "$dir/.local/keep"
 expect "reset drops untracked files" test ! -e "$dir/junk"
-check "smoke failure" 1 "FAILED at step smoke" STUB_DOOM=smoke
+check "smoke failure" 1 "FAILED at step smoke" STUB_DOOM=ok STUB_SMOKE=1
 status_is "fail $today smoke $state/$today.log"
-check "no-updates smoke failure" 1 "FAILED at step smoke" STUB_DOOM=nonesmoke
+steps_are "smoke failure: tests not run" "bump sync smoke"
+expect "smoke failure keeps last-result" pins_kept
+check "no-updates smoke failure" 1 "FAILED at step smoke" STUB_DOOM=none STUB_SMOKE=1
 status_is "fail $today smoke $state/$today.log"
+steps_are "no-updates smoke failure: tests not run" "bump sync smoke"
+check "sync failure" 1 "FAILED at step sync" STUB_DOOM=ok STUB_SYNC=1
+status_is "fail $today sync $state/$today.log"
+steps_are "sync failure: smoke and tests not run" "bump sync"
+expect "sync failure keeps last-result" pins_kept
+check "tests failure" 1 "FAILED at step tests" STUB_DOOM=ok STUB_TESTS=1
+status_is "fail $today tests $state/$today.log"
+steps_are "tests failure: all steps before it ran" "bump sync smoke tests"
+expect "tests failure keeps last-result" pins_kept
+expect "last-result from the previous run is there before the bump failure" test -f "$state/last-result"
 check "bump failure" 1 "FAILED at step bump" STUB_DOOM=bump
 status_is "fail $today bump $state/$today.log"
-expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 7
+steps_are "bump failure: no step ran" "bump"
+expect "bump failure removes the stale last-result" test ! -e "$state/last-result"
+check "bump exits 0 without a result" 1 "FAILED at step bump" STUB_DOOM=noresult
+status_is "fail $today bump $state/$today.log"
+steps_are "missing result: no step ran" "bump"
+expect "missing result leaves no last-result" test ! -e "$state/last-result"
+expect "same-day runs append to one log" test "$(grep -c '^=== canary' "$state/$today.log")" -eq 10
 
 for i in $(seq -w 1 35); do : >"$state/2020-01-$i.log"; done
 check "run after old logs" 0 "no updates" STUB_DOOM=none

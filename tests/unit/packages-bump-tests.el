@@ -415,14 +415,73 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
     (should (string-match-p "skipped (pinned outside doom-lite): c" (pbt--output)))
     (should (string-match-p pbt-up-to-date (pbt--output)))))
 
-(ert-deftest pbt-canary-shell-command-orders-sync-smoke-tests ()
-  (let ((doom-emacs-dir "/opt/my dir/emacs/") (doom-user-dir "/home/u/my cfg/"))
-    (let ((cmd (doom-packages-bump-shell-command nil t)))
-      (should (string-match-p
-               (concat "sync.*/opt/my\\\\ dir/emacs/bin/doom -! sync.*&& DOOM_LITE_CONFIG=/home/u/my\\\\ cfg "
-                       "/opt/my\\\\ dir/emacs/tests/smoke.sh.*&& DOOM_LAYOUT_FIXTURE_SKIP=1 /opt/my\\\\ dir/emacs/tests/run.sh\\'")
-               cmd))
-      (should-not (string-match-p "push" cmd)))))
+(defun pbt--canary-result-file () (concat pbt--root "canary-result"))
+
+(ert-deftest pbt-canary-writes-result-when-pins-moved ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/"))
+          (process-environment (cons (concat "DOOM_CANARY_RESULT=" (pbt--canary-result-file)) process-environment)))
+      (pcase-let ((`(,a2 ,_c2) (pbt--two-repos)))
+        (pbt--prepare pbt--module-file)
+        (pbt--prepare pbt--user-file)
+        (should (doom-packages-bump nil nil t))
+        (should (string-match-p (format "\\`updated=1\ntotal=2\npin=[^ \n]+ %s %s\n\\'" pbt-old a2)
+                                (pbt--slurp (pbt--canary-result-file))))))))
+
+(ert-deftest pbt-canary-writes-result-when-nothing-moved ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/"))
+          (process-environment (cons (concat "DOOM_CANARY_RESULT=" (pbt--canary-result-file)) process-environment)))
+      (let ((a2 (pbt--commit "a")) (c2 (pbt--commit "c")))
+        (pbt--write pbt--module-file (pbt--decl 'a a2))
+        (pbt--write pbt--user-file (pbt--decl 'c c2))
+        (pbt--prepare pbt--module-file)
+        (pbt--prepare pbt--user-file)
+        (should-not (doom-packages-bump nil nil t))
+        (should (equal (pbt--slurp (pbt--canary-result-file)) "updated=0\ntotal=2\n"))))))
+
+(ert-deftest pbt-canary-no-result-on-unresolved-repo ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/"))
+          (process-environment (cons (concat "DOOM_CANARY_RESULT=" (pbt--canary-result-file)) process-environment)))
+      (pbt--commit "a")
+      (pbt--write pbt--module-file (concat (pbt--decl 'a pbt-old) (pbt--decl 'gone pbt-old)))
+      (pbt--prepare pbt--module-file)
+      (should-error (doom-packages-bump nil nil t) :type 'user-error)
+      (should-not (file-exists-p (pbt--canary-result-file))))))
+
+(ert-deftest pbt-canary-no-result-without-env ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/"))
+          (process-environment (cl-remove-if (lambda (e) (string-prefix-p "DOOM_CANARY_RESULT=" e))
+                                             process-environment)))
+      (pbt--two-repos)
+      (pbt--prepare pbt--module-file)
+      (pbt--prepare pbt--user-file)
+      (should (doom-packages-bump nil nil t))
+      (should-not (cl-remove-if-not (lambda (f) (string-match-p "result" (file-name-nondirectory f)))
+                                    (directory-files-recursively pbt--root ""))))))
+
+(ert-deftest pbt-non-canary-bump-writes-no-result ()
+  (pbt--with-env
+    (let ((doom-state-dir (concat pbt--root "state/"))
+          (process-environment (cons (concat "DOOM_CANARY_RESULT=" (pbt--canary-result-file)) process-environment)))
+      (pbt--two-repos)
+      (should (pbt--bump nil t))
+      (should-not (file-exists-p (pbt--canary-result-file))))))
+
+(ert-deftest pbt-canary-result-readable-by-shell-reader ()
+  (pbt--with-env
+    (let ((file (pbt--canary-result-file))
+          (updates (list (list :repo "REPO1" :old "OLD1" :new "NEW1")
+                         (list :repo "REPO2" :old "OLD2" :new "NEW2")))
+          (default-directory (file-name-as-directory pbt-root)))
+      (doom-packages--write-canary-result file updates 5)
+      (with-temp-buffer
+        (should (zerop (call-process "bash" nil t nil "-c"
+                                     "source tests/canary-result.sh; canary_result_get \"$1\" updated; canary_result_get \"$1\" total; canary_result_pins \"$1\""
+                                     "_" file)))
+        (should (equal (buffer-string) "2\n5\nREPO1 OLD1 NEW1\nREPO2 OLD2 NEW2\n"))))))
 
 (ert-deftest pbt-shell-command-orders-sync-smoke-push ()
   (let ((doom-emacs-dir "/opt/my dir/emacs/") (doom-user-dir "/home/u/my cfg/"))
