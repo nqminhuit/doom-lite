@@ -7,7 +7,7 @@
 
 (package! orderless
   :recipe (:host github :repo "oantolin/orderless")
-  :pin "4ca773f20884ce49d142bd9f45da067edb415473")
+  :pin "d177e267f07817a6cb590a81b4ff4e2fca0ce76a")
 
 (package! consult
   :recipe (:host github :repo "minad/consult")
