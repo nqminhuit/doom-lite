@@ -3,4 +3,4 @@
 
 (package! diff-hl
   :recipe (:host github :repo "dgutov/diff-hl")
-  :pin "768b8f16943a85e096930ac0b5982ef681fcef30")
+  :pin "d68f24806c45278244eb96f1715aab46ebebc58a")
