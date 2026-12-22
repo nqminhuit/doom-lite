@@ -2,6 +2,8 @@
 
 (require 'gis-status (expand-file-name "status" (file-name-directory (macroexp-file-name))))
 
+(declare-function m--consult-read-files "../../utils/autoload" (candidates &rest options))
+
 ;;;###autoload
 (defun gis/magit-status-at-point()
   "Open `magit-status' for the module of the row at point."
@@ -127,7 +129,8 @@ The status document already carries it, so this no longer has to ask git."
          ;; only by way of `file-relative-name' falling back on
          ;; `default-directory'.
          (candidates (m-get-file-names raw-candidates default-directory))
-         (selected (consult--read candidates
+         (selected (m--consult-read-files
+                                  candidates
                                   :lookup (lambda (selected &rest _) (cdr (assoc selected candidates)))
                                   :group
                                   (lambda (cand transform)

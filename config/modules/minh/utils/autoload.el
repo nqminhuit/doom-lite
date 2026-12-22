@@ -37,6 +37,8 @@ Stderr is shown as a message, not returned; a non-zero exit signals."
 
 (defconst my-tmp-dir "/tmp/minh/")
 
+(defvar vertico-sort-function)
+
 (defvar m--glyph-cache (make-hash-table :test #'equal)
   "Whether a glyph is displayable, keyed on [TERMINAL GRAPHIC-P CODING CHAR].")
 
@@ -190,6 +192,12 @@ Paths that do not live under PROJ fall back to `file-relative-name'."
               cand)))))
 
 
+;;;###autoload
+(defun m--consult-read-files (candidates &rest options)
+  "`consult--read' CANDIDATES with OPTIONS, sorted by history then alphabetically."
+  (let ((vertico-sort-function #'vertico-sort-history-alpha))
+    (apply #'consult--read candidates options)))
+
 (defun m--project-file-candidates (root)
   "Run `fd' in ROOT and return the `m-get-file-names' alist.
 ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs without a shell."
@@ -215,7 +223,8 @@ ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs with
          (resolved-cand (m--project-file-candidates proj)))
     (unless resolved-cand
       (user-error "No matching files found via fd in project"))
-    (when-let* ((selected (consult--read resolved-cand
+    (when-let* ((selected (m--consult-read-files
+                                        resolved-cand
                                         :lookup (lambda (sel &rest _) (cdr (assoc sel resolved-cand)))
                                         ;; :initial "!test "
                                         :prompt "Find file: ")))
