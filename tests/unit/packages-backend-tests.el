@@ -150,7 +150,7 @@
       (should-not doom-packages--last-build-order)
       ;; Moving a's pin moves its checkout and rebuilds a and b, but not c.
       (let ((new (pb-test--commit "o/a" '(("a.el" . ";;; a.el --- new -*- lexical-binding: t -*-\n;; Package-Requires: ((emacs \"28.1\"))\n;;; Code:\n(provide 'a)\n")))))
-        (doom-package-set 'a :pin new)
+        (setf (plist-get (cdr (assq 'a doom-packages)) :pin) new)
         (doom-packages-ensure)
         (should (equal (pb-test--head "a") new))
         (should (equal doom-packages--last-build-order '(a b)))))))
@@ -668,11 +668,11 @@
     (should (equal (mapcar (lambda (entry) (cadr (car entry))) (pb-test--scan text t))
                    '(a c)))))
 
-(ert-deftest pb-test-read-noeval-errors-on-broken-packages-el ()
+(ert-deftest pb-test-read-errors-on-broken-packages-el ()
   (pb-test--with-module (concat "(package! a)\n" pb-test-unreadable-form "\n")
     (lambda (file)
       (let ((doom-packages nil))
-        (should-error (doom-packages--read file t) :type 'doom-package-error)))))
+        (should-error (doom-packages--read file) :type 'doom-package-error)))))
 
 (ert-deftest pb-test-pins-in-recovers-like-find-pin-form ()
   (let* ((text (concat "(package! a :pin \"1\")\n"

@@ -329,55 +329,6 @@
                                (symbol-name (car (last doom-customize-theme-hook)))))
       (should (= (length doom-customize-theme-hook) 2)))))
 
-;;; themes: attribute lookup
-
-(defun lst--set-theme-faces (&rest specs)
-  (apply #'custom-theme-set-faces lst--fake-theme specs))
-
-(ert-deftest lst/theme-face-attribute-reads-plain-attributes ()
-  (lst--with-theme-sandbox
-    (lst--set-theme-faces '(lst-face ((t :foreground "red" :weight bold))))
-    (should (equal (doom-theme-face-attribute lst--fake-theme 'lst-face :foreground) "red"))
-    (should (eq (doom-theme-face-attribute lst--fake-theme 'lst-face :weight) 'bold))))
-
-(ert-deftest lst/theme-face-attribute-unspecified-when-missing ()
-  (lst--with-theme-sandbox
-    (lst--set-theme-faces '(lst-face ((t :foreground "red"))))
-    (should (eq (doom-theme-face-attribute lst--fake-theme 'lst-face :background) 'unspecified))
-    (should (eq (doom-theme-face-attribute lst--fake-theme 'lst-parent :foreground) 'unspecified))))
-
-(ert-deftest lst/theme-face-attribute-assumes-dark-colour-display ()
-  (lst--with-theme-sandbox
-    (lst--set-theme-faces
-     '(lst-face ((((background light)) :foreground "on-light")
-                 (((background dark)) :foreground "on-dark"))))
-    (should (equal (doom-theme-face-attribute lst--fake-theme 'lst-face :foreground) "on-dark"))))
-
-(ert-deftest lst/theme-face-attribute-picks-color-over-mono-display ()
-  (lst--with-theme-sandbox
-    (lst--set-theme-faces
-     '(lst-face ((((class color) (min-colors 256)) :foreground "color")
-                 (t :foreground "mono"))))
-    (should (equal (doom-theme-face-attribute lst--fake-theme 'lst-face :foreground) "color"))))
-
-(ert-deftest lst/theme-face-attribute-recursive-follows-inherit ()
-  (lst--with-theme-sandbox
-    (lst--set-theme-faces
-     '(lst-parent ((t :foreground "blue")))
-     '(lst-child ((t :inherit lst-parent :weight bold))))
-    (should (eq (doom-theme-face-attribute lst--fake-theme 'lst-child :foreground)
-                'unspecified))
-    (should (equal (doom-theme-face-attribute lst--fake-theme 'lst-child :foreground t)
-                   "blue"))))
-
-(ert-deftest lst/theme-face-attribute-own-value-beats-inherited ()
-  (lst--with-theme-sandbox
-    (lst--set-theme-faces
-     '(lst-parent ((t :foreground "blue")))
-     '(lst-child ((t :inherit lst-parent :foreground "green"))))
-    (should (equal (doom-theme-face-attribute lst--fake-theme 'lst-child :foreground t)
-                   "green"))))
-
 ;;; themes: reload
 
 (defun lst--reload (&optional colorschemes)

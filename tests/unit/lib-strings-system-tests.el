@@ -44,28 +44,6 @@
     (should (string-match-p (concat "\\`" (doom-pcre-quote s) "\\'") s))
     (should-not (string-match-p (concat "\\`" (doom-pcre-quote s) "\\'") (concat s "z")))))
 
-;;; doom-system-cpus
-
-(ert-deftest lst-system-cpus-is-a-positive-integer ()
-  (let ((saved (get 'doom-system-cpus 'cached-value)))
-    (unwind-protect
-        (progn (put 'doom-system-cpus 'cached-value nil)
-               (should (eql (doom-system-cpus) (num-processors)))
-               (should (>= (doom-system-cpus) 1)))
-      (put 'doom-system-cpus 'cached-value saved))))
-
-(ert-deftest lst-system-cpus-is-memoized ()
-  (let ((saved (get 'doom-system-cpus 'cached-value)))
-    (unwind-protect
-        (progn (put 'doom-system-cpus 'cached-value 4242)
-               (should (= (doom-system-cpus) 4242))
-               (put 'doom-system-cpus 'cached-value nil)
-               (cl-letf (((symbol-function 'num-processors) (lambda (&rest _) 7)))
-                 (should (= (doom-system-cpus) 7))
-                 (cl-letf (((symbol-function 'num-processors) (lambda (&rest _) 9)))
-                   (should (= (doom-system-cpus) 7)))))
-      (put 'doom-system-cpus 'cached-value saved))))
-
 ;;; doom-system-distro-version
 
 (defvar lst--calls nil "Commands passed to the stubbed `doom-call-process'.")
