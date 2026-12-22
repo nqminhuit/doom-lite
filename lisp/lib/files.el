@@ -537,14 +537,23 @@ which case it will save it without prompting."
   (let ((file (doom--sudo-file-path (buffer-file-name (buffer-base-buffer)))))
     (if-let* ((buffer (find-file-noselect file)))
         (let ((origin (current-buffer)))
-          (copy-to-buffer buffer (point-min) (point-max))
-          (unwind-protect
-              (with-current-buffer buffer
-                (save-buffer))
-            (unless (eq origin buffer)
-              (kill-buffer buffer))
-            (with-current-buffer origin
-              (revert-buffer t t))))
+          ;; `copy-to-buffer' erases its target first, so never onto itself.
+          (unless (eq origin buffer)
+            (save-restriction
+              (widen)
+              (copy-to-buffer buffer (point-min) (point-max))))
+          (let (saved)
+            (unwind-protect
+                (with-current-buffer buffer
+                  (save-buffer)
+                  (setq saved (not (buffer-modified-p))))
+              (unless (eq origin buffer)
+                (with-current-buffer buffer
+                  (set-buffer-modified-p nil))
+                (kill-buffer buffer))
+              (when saved
+                (with-current-buffer origin
+                  (revert-buffer t t))))))
       (user-error "Unable to open %S" file))))
 
 ;;;###autoload
