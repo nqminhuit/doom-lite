@@ -390,6 +390,13 @@ optimizations for `binary' IO."
     (when (bound-and-true-p save-place-mode)
       (save-place-forget-unreadable-files))))
 
+(defun doom-files--destination (new-path old-path)
+  "Expand NEW-PATH; a directory name gets OLD-PATH's file name appended."
+  (let ((new-path (expand-file-name new-path)))
+    (if (directory-name-p new-path)
+        (concat new-path (file-name-nondirectory old-path))
+      new-path)))
+
 
 ;;
 ;;; * Commands
@@ -434,8 +441,8 @@ If FORCE-P, overwrite the destination file if it exists, without confirmation."
          current-prefix-arg))
   (unless (and buffer-file-name (file-exists-p buffer-file-name))
     (user-error "Buffer is not visiting any file"))
-  (let ((old-path (buffer-file-name (buffer-base-buffer)))
-        (new-path (expand-file-name new-path)))
+  (let* ((old-path (buffer-file-name (buffer-base-buffer)))
+         (new-path (doom-files--destination new-path old-path)))
     (make-directory (file-name-directory new-path) 't)
     (copy-file old-path new-path (or force-p 1))
     (find-file new-path)
@@ -452,10 +459,8 @@ If FORCE-P, overwrite the destination file if it exists, without confirmation."
          current-prefix-arg))
   (unless (and buffer-file-name (file-exists-p buffer-file-name))
     (user-error "Buffer is not visiting any file"))
-  (let ((old-path (buffer-file-name (buffer-base-buffer)))
-        (new-path (expand-file-name new-path)))
-    (when (directory-name-p new-path)
-      (setq new-path (concat new-path (file-name-nondirectory old-path))))
+  (let* ((old-path (buffer-file-name (buffer-base-buffer)))
+         (new-path (doom-files--destination new-path old-path)))
     (make-directory (file-name-directory new-path) 't)
     (rename-file old-path new-path (or force-p 1))
     (set-visited-file-name new-path t t)
