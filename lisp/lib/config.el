@@ -56,7 +56,7 @@
           nil 'local)))))
 
 (defvar doom-reload-command
-  "%s sync -B -e"
+  "%s sync -B"
   "Command that `doom/reload' runs.")
 ;;;###autoload
 (defun doom/reload ()
