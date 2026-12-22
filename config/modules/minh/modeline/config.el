@@ -139,6 +139,10 @@ redisplay directly."
 (setq-default mode-line-format
               (list
                "%e"
+               ;; `display-time-string' ends with a space.
+               '(:eval (when (and (mode-line-window-selected-p)
+                                  (bound-and-true-p display-time-mode))
+                         display-time-string))
                '(:eval
                  (let ((file (buffer-file-name)))
                    (concat
@@ -160,7 +164,4 @@ redisplay directly."
                '(:eval (when (mode-line-window-selected-p) mode-name))
                ;; In every window: a background command matters most unselected.
                'mode-line-process
-               prot-modeline-flymake
-               '(:eval (when (and (mode-line-window-selected-p)
-                                  (bound-and-true-p display-time-mode))
-                         (concat " " display-time-string)))))
+               prot-modeline-flymake))

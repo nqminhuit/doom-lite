@@ -687,7 +687,7 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
 (defun minh-tests--modeline-segment ()
   "Evaluate the file and branch segment of the default mode line in the current buffer.
 `format-mode-line' yields \"\" under batch, so the segment form is evaluated directly."
-  (eval (cadr (nth 1 (default-value 'mode-line-format))) t))
+  (eval (cadr (nth 2 (default-value 'mode-line-format))) t))
 
 (ert-deftest minh-modeline/fallback-glyphs ()
   (minh-tests--with-glyph nil

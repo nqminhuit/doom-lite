@@ -128,8 +128,8 @@
 ;;; clock
 
 (defun minh-modeline-tests--clock ()
-  "Evaluate the clock construct, the last element of the default mode line."
-  (eval (cadr (car (last (default-value 'mode-line-format)))) t))
+  "Evaluate the clock construct, the leftmost visible element of the default mode line."
+  (eval (cadr (nth 1 (default-value 'mode-line-format))) t))
 
 (ert-deftest minh-modeline/clock-starts-on-first-input ()
   (should (memq #'display-time-mode (bound-and-true-p doom-first-input-hook))))
@@ -140,7 +140,7 @@
     (unwind-protect
         (progn
           (display-time-mode 1)
-          (should (string-match-p "\\` [0-2][0-9]:[0-5][0-9] \\'" (minh-modeline-tests--clock)))
+          (should (string-match-p "\\`[0-2][0-9]:[0-5][0-9] \\'" (minh-modeline-tests--clock)))
           (cl-letf (((symbol-function 'mode-line-window-selected-p) #'ignore))
             (should-not (minh-modeline-tests--clock))))
       (display-time-mode -1))))
