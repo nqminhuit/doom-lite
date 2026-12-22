@@ -290,18 +290,21 @@ Preserve visual column even with tabs or shorter lines."
 
 ;;;###autoload
 (defun m-open-lines (n)
-  "Like `open-line' but does not enforce pointer position.
-If N is negative, insert N lines above."
-  (when (not (= n 0))
-    (save-excursion
-      (if (> n 0)
-          (progn
-            (end-of-line)
-            (open-line 1))
-        (progn
-          (beginning-of-line)
-          (forward-char -1)
-          (insert (if use-hard-newlines hard-newline "\n")))))))
+  "Insert N empty lines below the current line, or -N above it if N is negative.
+Point stays on the same text."
+  (let ((newlines (make-list (abs n) (if use-hard-newlines hard-newline "\n"))))
+    (cond
+     ((> n 0)
+      (save-excursion
+        (end-of-line)
+        (apply #'insert newlines)))
+     ((< n 0)
+      ;; This marker advances, so point at the line beginning moves with its text.
+      (let ((origin (copy-marker (point) t)))
+        (beginning-of-line)
+        (apply #'insert newlines)
+        (goto-char origin)
+        (set-marker origin nil))))))
 
 
 ;;;###autoload
