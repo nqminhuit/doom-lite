@@ -19,4 +19,6 @@ change can be undone."
     (exit! "doom" "sync"))
   t)
 
+(run! "rollback" (cdr (member "--" argv)))
+
 ;;; doom-rollback ends here

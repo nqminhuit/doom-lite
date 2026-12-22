@@ -59,4 +59,6 @@ smoke and tests/run.sh itself. The rewritten pins stay in the working tree.
     (exit! (doom-bump--shell-command no-smoke?))))
   t)
 
+(run! "bump" (cdr (member "--" argv)))
+
 ;;; doom-bump ends here
