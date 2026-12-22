@@ -115,13 +115,6 @@ Respects `doom-scratch-initial-major-mode' configuration."
       (doom-persist-scratch-buffer-h))))
 
 ;;;###autoload
-(defun doom-persist-scratch-buffers-after-switch-h ()
-  "Kill scratch buffers when they are no longer visible, saving them to disk."
-  (unless (cl-some #'get-buffer-window doom-scratch-buffers)
-    (mapc #'kill-buffer doom-scratch-buffers)
-    (remove-hook 'doom-switch-buffer-hook #'doom-persist-scratch-buffers-after-switch-h)))
-
-;;;###autoload
 (unless noninteractive
   (add-hook 'kill-emacs-hook #'doom-persist-scratch-buffers-h))
 
