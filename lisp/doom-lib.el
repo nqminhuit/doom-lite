@@ -21,7 +21,6 @@
 (define-error 'doom-font-error "Could not find a font on your system" 'doom-error)
 (define-error 'doom-nosync-error "Doom hasn't been initialized yet; did you remember to run 'doom sync' in the shell?" 'doom-error)
 (define-error 'doom-core-error "Unexpected error in Doom's core" 'doom-error)
-(define-error 'doom-compat-error "Can't resolve incompatibilities between Doom versions" 'doom-error)
 (define-error 'doom-cli-error "Unexpected error in Doom's CLI" 'doom-error)
 (define-error 'doom-context-error "Incorrect context error" 'doom-error)
 (define-error 'doom-hook-error "Error in a Doom startup hook" 'doom-error)
@@ -29,7 +28,6 @@
 (define-error 'doom-user-error "Error caused by user's config or system" 'doom-error)
 (define-error 'doom-profile-error "Error while processing profiles" 'doom-error)
 (define-error 'doom-module-error "Error in a Doom module" 'doom-profile-error)
-(define-error 'doom-source-error "Error in a Doom source" 'doom-profile-error)
 (define-error 'doom-package-error "Error with packages" 'doom-profile-error)
 
 
@@ -884,58 +882,6 @@ If NOERROR is non-nil, don't throw an error if the file doesn't exist."
   `(doom-load
     (file-name-concat ,(or path `(dir!)) ,filename)
     ,noerror))
-
-(defmacro defer-until! (condition &rest body)
-  "Run BODY when CONDITION is true (checks on `after-load-functions'). Meant to
-serve as a predicated alternative to `after!'."
-  (declare (indent defun) (debug t))
-  `(if ,condition
-       (progn ,@body)
-     ,(let ((fn (intern (format "doom--delay-form-%s-h" (sxhash (cons condition body))))))
-        `(progn
-           (fset ',fn (lambda (&rest args)
-                        (when ,(or condition t)
-                          (remove-hook 'after-load-functions #',fn)
-                          (unintern ',fn nil)
-                          (ignore args)
-                          ,@body)))
-           (put ',fn 'permanent-local-hook t)
-           (add-hook 'after-load-functions #',fn)))))
-
-(defmacro defer-feature! (feature &rest fns)
-  "Pretend FEATURE hasn't been loaded yet, until FEATURE-hook or FNS run.
-
-Some packages (like `elisp-mode' and `lisp-mode') are loaded immediately at
-startup, which will prematurely trigger `after!' (and `with-eval-after-load')
-blocks. To get around this we make Emacs believe FEATURE hasn't been loaded yet,
-then wait until FEATURE-hook (or any of FNS, if FNS are provided) is triggered
-to reverse this and trigger `after!' blocks at a more reasonable time."
-  (let ((advice-fn (intern (format "doom--defer-feature-%s-a" feature)))
-        (fns (or fns (list feature))))
-    `(progn
-       (cl-callf2 delq ',feature features)
-       (defadvice! ,advice-fn (&rest _)
-         ,(format (concat "Defers `%s' until on of these functions are called:\n\n"
-                          "%s\n\n"
-                          "Created by `defer-feature!'.")
-                  ',feature ',fns)
-         :before ',fns
-         ;; Some plugins (like yasnippet) will invoke a fn early to parse code,
-         ;; which would prematurely trigger this. In those cases, well behaved
-         ;; plugins will use `delay-mode-hooks', which we can check for:
-         (unless delay-mode-hooks
-           (unwind-protect
-               (unless (featurep ',feature)
-                 ;; If anything in `after-load-functions' or `after-load-alist'
-                 ;; changes the current buffer, it could break the function
-                 ;; being advised and cause unexpected errors.
-                 (save-current-buffer
-                   ;; ...Otherwise, announce to the world this package has been
-                   ;; loaded, so `after!' handlers can react.
-                   (provide ',feature)))
-             (dolist (fn ',fns)
-               (advice-remove fn #',advice-fn))))))))
-
 
 ;;; ** Hooks
 
