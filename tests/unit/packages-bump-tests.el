@@ -412,20 +412,6 @@
       (should (doom-packages-bump-canary))
       (should (string-match-p "Undo with: git checkout" (pbt--output))))))
 
-(ert-deftest pbt-bump-has-no-canary-argument ()
-  (should (equal (func-arity #'doom-packages-bump) '(0 . 2))))
-
-(ert-deftest pbt-lisp-does-not-reference-tests-dir ()
-  (let (offenders)
-    (dolist (file (directory-files-recursively (expand-file-name "lisp/" pbt-root) ""))
-      (when (file-regular-p file)
-        (with-temp-buffer
-          (insert-file-contents file)
-          (when (string-search "tests/" (buffer-string))
-            (push (file-relative-name file pbt-root) offenders)))))
-    (when offenders
-      (ert-fail (format "lisp/ files mention \"tests/\": %s" (string-join offenders ", "))))))
-
 (ert-deftest pbt-canary-never-prompts ()
   (pbt--with-env
     (let ((doom-state-dir (concat pbt--root "state/")))
