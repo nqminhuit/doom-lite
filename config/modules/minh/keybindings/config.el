@@ -69,7 +69,7 @@
                   (progn (markdown-ts-mode) (read-only-mode -1))
                 (markdown-ts-view-mode))))
  (:after sh-script :map sh-base-mode-map
-         "<tab>" #'(lambda() (interactive) (outline-minor-mode 1) (outline-cycle))
+         :n "<tab>" #'(lambda() (interactive) (outline-minor-mode 1) (outline-cycle))
          :n "g'mh" #'consult-outline
          :n "<RET>" #'m/run-sh-paragraph)
  (:after ecoin
