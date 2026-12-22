@@ -456,7 +456,8 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
 
 (ert-deftest minh-project-files/expands-abbreviated-root-for-fd ()
   (let (args)
-    (cl-letf (((symbol-function 'm--call)
+    (cl-letf (((symbol-function 'm--fd-executable) (lambda () "fd"))
+              ((symbol-function 'm--call)
                (lambda (&rest a) (setq args a) "/home/u/p/src/a.el\n")))
       (let ((res (m--project-file-candidates "~/p")))
         (should (equal (car (last args)) (expand-file-name "~/p/")))
