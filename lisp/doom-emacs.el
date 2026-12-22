@@ -1326,7 +1326,14 @@ flush out with a couple RETs, which may execute the broken text in the buffer)."
         (when (and start-marker (< start-marker end-marker)) ;; Account for some of the IELM’s wilderness.
           (let ((inhibit-read-only t))
             ;; Make all past output read-only (disallow buffer modifications)
-            (add-text-properties comint-last-input-start (1- end-marker) '(read-only t))
+            ;; PERF: Skip text an earlier chunk already protected; redoing it on
+            ;;   every chunk is quadratic for long coloured output.
+            (add-text-properties
+             (if (and (> start-marker (+ 1 comint-last-input-start))
+                      (get-text-property (- start-marker 2) 'read-only))
+                 (1- start-marker)
+               comint-last-input-start)
+             (1- end-marker) '(read-only t))
             ;; Disallow interleaving.
             (remove-text-properties start-marker (1- end-marker) '(rear-nonsticky))
             ;; Make sure that at `max-point' you can always append. Important for
