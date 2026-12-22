@@ -426,7 +426,8 @@ If FORCE-P, delete without confirmation."
             (error "Failed to delete %S" short-path)
           ;; Ensures that windows displaying this buffer will be switched to
           ;; real buffers (`doom-real-buffer-p')
-          (when buf
+          ;; Deleting a symlink leaves the file its buffer visits in place.
+          (when (and buf (not (file-exists-p (buffer-file-name buf))))
             (doom/kill-this-buffer-in-all-windows buf t))
           (doom-files--update-refs path)
           (message "Deleted %S" short-path))))))
