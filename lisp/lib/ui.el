@@ -98,11 +98,6 @@ See `display-line-numbers' for what these values mean."
     (save-buffers-kill-emacs)))
 
 
-(defun doom--enlargened-forget-last-wconf-h ()
-  (set-frame-parameter nil 'doom--maximize-last-wconf nil)
-  (set-frame-parameter nil 'doom--enlargen-last-wconf nil)
-  (remove-hook 'doom-switch-window-hook #'doom--enlargened-forget-last-wconf-h))
-
 ;;;###autoload
 (defun doom/window-maximize-buffer ()
   "Close other windows to focus on this one.
