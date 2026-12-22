@@ -59,12 +59,15 @@ Respects `doom-scratch-initial-major-mode' configuration."
         (goto-char point)
         t))))
 
+(defun doom--scratch-buffer-name (project-name)
+  (if project-name
+      (format "*doom:scratch (%s)*" project-name)
+    "*doom:scratch*"))
+
 ;;;###autoload
 (defun doom-scratch-buffer (&optional dont-restore-p mode directory project-name)
   "Return a scratchpad buffer in major MODE."
-  (let* ((buffer-name (if project-name
-                          (format "*doom:scratch (%s)*" project-name)
-                        "*doom:scratch*"))
+  (let* ((buffer-name (doom--scratch-buffer-name project-name))
          (buffer (get-buffer buffer-name)))
     (with-current-buffer
         (or buffer (get-buffer-create buffer-name))
@@ -182,12 +185,17 @@ If passed the prefix ARG, do not restore the last scratch buffer.
 If PROJECT-P is non-nil, use a project-associated scratch buffer."
   (interactive "P")
   (let* ((project-name (when project-p (doom-project-name)))
-         (buf (doom-scratch-buffer arg (doom--scratch-buffer-initial-mode)
+         (visible (get-buffer-window (doom--scratch-buffer-name project-name)))
+         ;; Never erase a visible scratch buffer: ARG only applies when opening.
+         (buf (doom-scratch-buffer (and arg (not visible))
+                                   (doom--scratch-buffer-initial-mode)
                                    default-directory project-name))
          (win (get-buffer-window buf)))
-    (if win
-        (delete-window win)
-      (funcall (if same-window-p #'switch-to-buffer #'pop-to-buffer) buf))))
+    (cond ((null win)
+           (funcall (if same-window-p #'switch-to-buffer #'pop-to-buffer) buf))
+          ((eq (window-deletable-p win) t)
+           (delete-window win))
+          ((quit-window nil win)))))
 
 ;;;###autoload
 (defun doom/toggle-project-scratch-buffer (&optional arg same-window-p)
