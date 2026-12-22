@@ -17,6 +17,8 @@
 (defvar doom-profile-init-dir-name "init.d")
 (defvar doom-incremental-packages '(t))
 ;; Stands in for lisp/doom-profiles.el, which `doom/reload-env' requires.
+(defun doom-env-file ()
+  (doom-profile-dir t doom-profile-init-dir-name "05-doom-env.load.el"))
 (provide 'doom-profiles)
 
 (th-load-core)
@@ -474,9 +476,9 @@ The stub returns a buffer shown in the selected window, like a real compilation.
   (lst--with-tmp dir
     (lst--with-fake-compile
       (let ((doom-emacs-dir dir) (doom-user-dir "/u/") (doom-local-dir "/l/")
-            (doom-debug-mode nil) (doom-reload-command "%s sync -B -e"))
+            (doom-debug-mode nil))
         (doom/reload)
-        (should (equal (plist-get lst--compile :cmd) "bin/doom sync -B -e"))
+        (should (equal (plist-get lst--compile :cmd) "bin/doom sync -B"))
         (should (plist-get lst--compile :comint))
         (should (equal (plist-get lst--compile :dir) dir))
         (should (equal (plist-get lst--compile :emacsdir) dir))

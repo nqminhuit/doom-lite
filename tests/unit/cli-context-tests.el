@@ -237,3 +237,65 @@
     (should-not (string-search "failing command's output" out))
     (should-not (string-search "log line 30" out))))
 
+
+;;; doom-cli--exit-restart: which arguments survive a restart
+
+(defconst clct--omit '("--doomdir=" "-D" "--debug"))
+
+(defun clct--restart (args &optional omit)
+  "Arguments `doom-cli--exit-restart' passes to `doom-cli--exit' for ARGS and OMIT."
+  (let (passed)
+    (cl-letf (((symbol-function 'doom-cli--exit) (lambda (a _ctx) (setq passed a))))
+      (doom-cli--exit-restart (list :omit (or omit clct--omit))
+                              (make-doom-cli-context :whole args)))
+    passed))
+
+(ert-deftest cli-context/restart-omits-equals-value-option ()
+  (should (equal (clct--restart '("--doomdir=/x" "sync")) '("$1" "sync"))))
+
+(ert-deftest cli-context/restart-omits-space-separated-value-option ()
+  (should (equal (clct--restart '("--doomdir" "/x" "sync")) '("$1" "sync"))))
+
+(ert-deftest cli-context/restart-keeps-remaining-flags-of-a-cluster ()
+  (should (equal (clct--restart '("-Dv" "sync")) '("$1" "-v" "sync"))))
+
+(ert-deftest cli-context/restart-omits-short-flag ()
+  (should (equal (clct--restart '("-D" "sync")) '("$1" "sync"))))
+
+(ert-deftest cli-context/restart-drops-cluster-of-omitted-short-flags ()
+  (should (equal (clct--restart '("-DD" "sync")) '("$1" "sync"))))
+
+(ert-deftest cli-context/restart-omits-long-flag-keeps-following-arguments ()
+  (should (equal (clct--restart '("--debug" "sync" "-b")) '("$1" "sync" "-b"))))
+
+(ert-deftest cli-context/restart-keeps-unlisted-equals-option ()
+  (should (equal (clct--restart '("--other=/x" "sync")) '("$1" "--other=/x" "sync"))))
+
+(ert-deftest cli-context/restart-keeps-everything-after-double-dash ()
+  (should (equal (clct--restart '("sync" "--" "-D" "--doomdir=/x"))
+                 '("$1" "sync" "--" "-D" "--doomdir=/x"))))
+
+(ert-deftest cli-context/restart-omits-count-of-following-arguments ()
+  (should (equal (clct--restart '("--foo" "a" "b" "sync") '("--foo=2")) '("$1" "sync"))))
+
+(ert-deftest cli-context/restart-omits-all-following-arguments-with-star ()
+  (should (equal (clct--restart '("sync" "--foo" "a" "b") '("--foo=*")) '("$1" "sync"))))
+
+;;; doom-cli--parse-docs
+
+(ert-deftest cli-context/parse-docs-keeps-lowercase-lines-in-main ()
+  (let* ((docs (doom-cli--parse-docs
+                "Summary line.\n\nText. Run\nthis whenever you:\n\n  1. Foo"))
+         (main (alist-get "MAIN" docs nil nil #'equal)))
+    (should (string-search "this whenever you:" main))
+    (should (string-search "1. Foo" main))
+    (should (equal (mapcar #'car docs) '("SUMMARY" "MAIN")))))
+
+(ert-deftest cli-context/parse-docs-splits-out-arguments-section ()
+  (let* ((docs (doom-cli--parse-docs
+                "Summary.\n\nMain text.\n\nARGUMENTS:\n  --foo  The foo.\n  --bar  The bar."))
+         (main (alist-get "MAIN" docs nil nil #'equal)))
+    (should (equal (alist-get "ARGUMENTS" docs nil nil #'equal)
+                   "--foo  The foo.\n--bar  The bar."))
+    (should-not (string-search "--foo" main))
+    (should (string-search "Main text." main))))
