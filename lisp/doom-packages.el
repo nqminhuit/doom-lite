@@ -473,7 +473,7 @@ cloned or nil if unchanged, or with (error ERR . LAST-FAILURE)."
             (dolist (entry (if (file-directory-p source)
                                (doom-packages--dir-files source dest)
                              (list (cons source dest))))
-              (when-let* ((clash (assoc (cdr entry) files)))
+              (when-let* ((clash (rassoc (cdr entry) files)))
                 (unless (equal (car clash) (car entry))
                   (doom-packages--error package "files %s and %s both land at %s"
                                         (file-relative-name (car clash) repo-dir)
