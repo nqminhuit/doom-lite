@@ -145,4 +145,6 @@ redisplay directly."
                '(:eval (when (mode-line-window-selected-p) "%p "))
                " "
                '(:eval (when (mode-line-window-selected-p) mode-name))
+               ;; In every window: a background command matters most unselected.
+               'mode-line-process
                prot-modeline-flymake))
