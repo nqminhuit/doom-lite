@@ -131,16 +131,16 @@ redisplay directly."
                '(:eval
                  (let ((file (buffer-file-name)))
                    (concat
-                    (m--glyph "📁" "") (prot-modeline--project-root)
-                    (m--glyph "📄" ":") (propertize (if file
+                    (m-glyph "📁" "") (prot-modeline--project-root)
+                    (m-glyph "📄" ":") (propertize (if file
                                          (file-name-nondirectory file)
                                        (buffer-name))
                                      'face '(:weight bold))
                     " "
-                    (and file (buffer-modified-p) (m--glyph "✱" "* "))
-                    (and buffer-read-only (m--glyph "🔒" "RO "))
+                    (and file (buffer-modified-p) (m-glyph "✱" "* "))
+                    (and buffer-read-only (m-glyph "🔒" "RO "))
                     (and prot-modeline--branch
-                         (concat (m--glyph "🌿" "git:") prot-modeline--branch))
+                         (concat (m-glyph "🌿" "git:") prot-modeline--branch))
                     " ")))
                '(:eval (when defining-kbd-macro (propertize "<F4>" 'face 'highlight)))
                "%l:%c "

@@ -19,8 +19,8 @@
             line "\n")))
 
 (defun m--startup-glyph (emoji fallback)
-  "`m--glyph' when utils is loaded; this file also loads standalone under `emacs -Q'."
-  (if (fboundp 'm--glyph) (m--glyph emoji fallback) emoji))
+  "`m-glyph' when utils is loaded; this file also loads standalone under `emacs -Q'."
+  (if (fboundp 'm-glyph) (m-glyph emoji fallback) emoji))
 
 (defun m--package-count ()
   "Number of load-path entries added since startup (Doom's own formula)."

@@ -41,7 +41,7 @@ Stderr is shown as a message, not returned; a non-zero exit signals."
   "Whether a glyph is displayable, keyed on [TERMINAL GRAPHIC-P CODING CHAR].")
 
 ;;;###autoload
-(defun m--glyph (emoji fallback)
+(defun m-glyph (emoji fallback)
   "Return EMOJI if its first character can be drawn on the selected frame, else FALLBACK.
 Cached per terminal, since the mode line calls this on every redisplay."
   (let ((key (vector (frame-terminal) (display-graphic-p) (terminal-coding-system)
