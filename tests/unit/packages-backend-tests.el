@@ -8,30 +8,9 @@
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 (defconst pb-test-root th-root)
 
-(defvar doom-emacs-dir (file-name-as-directory pb-test-root))
-(defvar doom-core-dir (expand-file-name "lisp/" pb-test-root))
-(defvar doom-user-dir (file-name-as-directory (make-temp-file "pb-user" t)))
-(defvar doom-data-dir (file-name-as-directory (make-temp-file "pb-data" t)))
-(defvar doom-local-dir (file-name-as-directory (make-temp-file "pb-local" t)))
-(defvar doom-module-load-path nil)
-
-(add-hook 'kill-emacs-hook
-          (lambda ()
-            (delete-directory doom-user-dir t)
-            (delete-directory doom-data-dir t)
-            (delete-directory doom-local-dir t)))
-
-;; The CLI's output macros are not loaded here.
-(unless (fboundp 'print!)
-  (defmacro print! (&rest _) nil)
-  (defmacro print-group! (&rest body) (macroexp-progn body)))
-
-(th-load-core)
-(load (expand-file-name "lisp/lib/files.el" pb-test-root) nil t)
-(load (expand-file-name "lisp/lib/process.el" pb-test-root) nil t)
-(load (expand-file-name "lisp/doom-modules.el" pb-test-root) nil t)
-(load (expand-file-name "lisp/doom-packages.el" pb-test-root) nil t)
-(load (expand-file-name "lisp/doom-packages-bump.el" pb-test-root) nil t)
+(th-setup-doom-dirs "pb-test" 'user 'data 'local)
+(th-stub-cli-output)
+(th-load-packages "lisp/doom-packages-bump.el")
 (defun doom-version () "0")
 (load (expand-file-name "lisp/doom-profiles.el" pb-test-root) nil t)
 
@@ -150,7 +129,7 @@
       (should-not doom-packages--last-build-order)
       ;; Moving a's pin moves its checkout and rebuilds a and b, but not c.
       (let ((new (pb-test--commit "o/a" '(("a.el" . ";;; a.el --- new -*- lexical-binding: t -*-\n;; Package-Requires: ((emacs \"28.1\"))\n;;; Code:\n(provide 'a)\n")))))
-        (doom-package-set 'a :pin new)
+        (setf (plist-get (cdr (assq 'a doom-packages)) :pin) new)
         (doom-packages-ensure)
         (should (equal (pb-test--head "a") new))
         (should (equal doom-packages--last-build-order '(a b)))))))
@@ -168,6 +147,23 @@
         (doom-packages-ensure))
       (should (equal doom-packages--full-fetches '("a")))
       (should (equal (pb-test--head "a") (plist-get (cdr a) :pin))))))
+
+
+(ert-deftest pb-test-fetch-runs-with-low-speed-limit-in-env ()
+  (pb-test--with-env
+    (let* ((pin (pb-test--commit "o/a" (pb-test--lib 'a)))
+           (orig (symbol-function 'make-process))
+           envs)
+      (setq doom-packages (list (pb-test--decl 'a pin)))
+      (cl-letf (((symbol-function 'make-process)
+                 (lambda (&rest args)
+                   (when (member "fetch" (plist-get args :command))
+                     (push process-environment envs))
+                   (apply orig args))))
+        (doom-packages-ensure))
+      (should envs)
+      (should (member "GIT_HTTP_LOW_SPEED_LIMIT=1" (car envs)))
+      (should (member "GIT_HTTP_LOW_SPEED_TIME=30" (car envs))))))
 
 
 ;;; Job pool and parallel checkout
@@ -438,6 +434,27 @@
       (should (file-directory-p (doom-packages--build-dir 'x))))))
 
 
+(ert-deftest pb-test-needs-newer-emacs-fails-after-checkout ()
+  (pb-test--with-env
+    (let ((x (pb-test--decl 'x (pb-test--commit "o/x" (list (cons "x.el" ";;; x.el --- t -*- lexical-binding: t -*-\n;; Package-Requires: ((emacs \"99.1\"))\n;;; Code:\n(provide 'x)\n"))))))
+      (setq doom-packages (list x))
+      (should (string-match-p "needs Emacs 99.1" (pb-test--error #'doom-packages-ensure)))
+      (should-not (file-exists-p (doom-packages-build-root))))))
+
+(ert-deftest pb-test-ignored-dependency-missing-from-emacs-fails-after-checkout ()
+  (pb-test--stage-2 '(ghost) `((ghost :ignore t :declared-in ,pb-test-packages-file))
+                    "ghost, which is ignored and not part of Emacs"))
+
+(ert-deftest pb-test-checkout-head-off-pin-fails ()
+  (pb-test--with-env
+    (let ((pin (pb-test--commit "o/x" (pb-test--lib 'x)))
+          (other (make-string 40 ?3)))
+      (setq doom-packages (list (pb-test--decl 'x pin)))
+      (cl-letf (((symbol-function 'doom-packages--head)
+                 (lambda (dir) (and (file-directory-p (file-name-concat dir ".git")) other))))
+        (should (string-match-p "not its pin" (pb-test--error #'doom-packages-ensure)))))))
+
+
 ;;; Build order
 
 (ert-deftest pb-test-dependencies-are-built-before-dependents ()
@@ -526,6 +543,44 @@
         (goto-char (point-min))
         (should (search-forward "(autoload 'vx-hello \"vx\"" nil t))))))
 
+
+(defun pb-test--state-entry (package)
+  (assq package (doom-packages--read-state)))
+
+(ert-deftest pb-test-interrupted-forced-build-forgets-its-state ()
+  (pb-test--with-env
+    (setq doom-packages (list (pb-test--package 'foo) (pb-test--package 'bar)))
+    (doom-packages-ensure)
+    (should (pb-test--state-entry 'foo))
+    (should (pb-test--state-entry 'bar))
+    (let ((orig (symbol-function 'doom-packages--build-start)) (calls 0))
+      (cl-letf (((symbol-function 'doom-packages--build-start)
+                 (lambda (&rest args)
+                   (if (= 1 (cl-incf calls)) (signal 'quit nil) (apply orig args)))))
+        (condition-case nil (doom-packages-ensure t) (quit nil))))
+    (should-not (pb-test--state-entry 'foo))
+    (should-not (pb-test--state-entry 'bar))
+    (doom-packages-ensure)
+    (should (equal (sort (copy-sequence doom-packages--last-build-order) #'string<) '(bar foo)))))
+
+(ert-deftest pb-test-interrupted-rebuild-keeps-untouched-state ()
+  (pb-test--with-env
+    (setq doom-packages (list (pb-test--package 'foo) (pb-test--package 'bar)))
+    (doom-packages-ensure)
+    (setf (plist-get (cdr (assq 'bar doom-packages)) :pin)
+          (pb-test--commit "o/bar" (pb-test--lib 'bar nil "(defun bar-two () 2)\n")))
+    (cl-letf (((symbol-function 'doom-packages--build-start) (lambda (&rest _) (signal 'quit nil))))
+      (condition-case nil (doom-packages-ensure) (quit nil)))
+    (should (pb-test--state-entry 'foo))
+    (should-not (pb-test--state-entry 'bar))))
+
+(ert-deftest pb-test-files-landing-on-one-path-is-an-error ()
+  (pb-test--with-env
+    (let* ((pin (pb-test--commit "o/x" (list (cons "a/x.el" ";;; x.el --- t\n")
+                                             (cons "b/x.el" ";;; x.el --- t\n"))))
+           (x (pb-test--decl 'x pin '(:files ("a/x.el" "b/x.el")))))
+      (setq doom-packages (list x))
+      (should (string-match-p "both land at x.el" (pb-test--error #'doom-packages-ensure))))))
 
 ;;; gc
 
@@ -668,11 +723,11 @@
     (should (equal (mapcar (lambda (entry) (cadr (car entry))) (pb-test--scan text t))
                    '(a c)))))
 
-(ert-deftest pb-test-read-noeval-errors-on-broken-packages-el ()
+(ert-deftest pb-test-read-errors-on-broken-packages-el ()
   (pb-test--with-module (concat "(package! a)\n" pb-test-unreadable-form "\n")
     (lambda (file)
       (let ((doom-packages nil))
-        (should-error (doom-packages--read file t) :type 'doom-package-error)))))
+        (should-error (doom-packages--read file) :type 'doom-package-error)))))
 
 (ert-deftest pb-test-pins-in-recovers-like-find-pin-form ()
   (let* ((text (concat "(package! a :pin \"1\")\n"
@@ -747,19 +802,12 @@
 (defun pb-test--fresh-emacs (&rest forms)
   "Run the backend bootstrap, then FORMS, in a fresh `emacs --batch -Q'; return its stdout."
   (let ((form `(progn
-                 (setq doom-emacs-dir ,doom-emacs-dir
-                       doom-core-dir ,doom-core-dir
-                       doom-user-dir ,doom-user-dir
-                       doom-data-dir ,doom-data-dir
-                       doom-local-dir ,doom-local-dir
-                       doom-module-load-path nil)
-                 (defmacro print! (&rest _) nil)
-                 (defmacro print-group! (&rest body) (macroexp-progn body))
-                 ,@(mapcar (lambda (file) `(load ,(expand-file-name file pb-test-root) nil t))
-                           '("lisp/doom-lib.el" "lisp/lib/files.el" "lisp/lib/process.el"
-                             "lisp/doom-modules.el" "lisp/doom-packages.el"))
+                 (load ,(th-path "tests/test-helper.el") nil t)
+                 (th-setup-doom-dirs "pb-fresh" 'user 'data 'local)
+                 (th-stub-cli-output)
+                 (th-load-packages)
                  (defun doom-version () "0")
-                 (load ,(expand-file-name "lisp/doom-profiles.el" pb-test-root) nil t)
+                 (load ,(th-path "lisp/doom-profiles.el") nil t)
                  ,@forms)))
     (with-temp-buffer
       (should (eql 0 (call-process (expand-file-name invocation-name invocation-directory)

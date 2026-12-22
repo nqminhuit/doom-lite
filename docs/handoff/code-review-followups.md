@@ -2,7 +2,7 @@
 
 ## Task
 - **Name:** work through every item in `CODE_REVIEW.md` (repo root; its line numbers refer to commit 5573ab27c).
-- **Status:** all items are resolved. One commit is still unpushed.
+- **Status:** all items are resolved and pushed. That review has since been replaced by a newer one.
 - **Owner:** minh. No ticket.
 - **Repo:** /opt/minh/doom-lite (github.com/nqminhuit/doom-lite), base branch `master`.
 
@@ -15,7 +15,7 @@ Everything is merged into `master` with `--no-ff` and pushed, and CI is green, u
   - Magit refreshes force `diff-hl-update`, so staged changes show.
 - **Q6:** `tests/compile-check.el` now also covers `config/modules/minh/` (`f82c8660e`). For config files, undefined functions and variables are only flagged when they use a repo prefix.
 - **P9:** the Coverage job is skipped on pull requests, and `tests/run.sh` runs in parallel (`TEST_JOBS`, default `nproc`; serial under `COVERAGE=1`) (`9b121eb93`). The CI unit-test step dropped from 39 s to 13 s.
-- **P10a, won't do:** measured GC pauses are about 30 ms, roughly once every 1.5 min with jdtls and magit. The note is in `CODE_REVIEW.md`, commit `e423dcb69`, **unpushed**.
+- **P10a, won't do:** measured GC pauses are about 30 ms, roughly once every 1.5 min with jdtls and magit. The note is in `CODE_REVIEW.md`, commit `c442e64e6`.
 - **P10b, no change:** measured in a tty magit with a 200k-char line, redisplay takes 0–9 ms. Turning `visual-line-mode` off made it worse (~76 ms). This is not recorded in `CODE_REVIEW.md`.
 
 ## Gaps
@@ -32,10 +32,9 @@ Everything is merged into `master` with `--no-ff` and pushed, and CI is green, u
 - **Workflow:** the user's global CLAUDE.md applies: stacea writes production code, chacea writes unit tests. Worktrees go under `~/worktrees/doom-lite/`. The agent asks before each local merge; the user runs `git push` and `doom up`, and the agent then watches CI with `gh run watch`.
 
 ## Next steps
-1. The user runs `git push`, which pushes `e423dcb69`.
-2. Optionally delete the remote branch: `git push origin --delete ci/faster-tests`.
-3. Optionally add the P10b measurement to `CODE_REVIEW.md` as "no change".
-4. No review items remain. New work needs a new review or a user request.
+1. Optionally delete the remote branch: `git push origin --delete ci/faster-tests`.
+2. Optionally add the P10b measurement to `CODE_REVIEW.md` as "no change".
+3. No review items remain. New work needs a new review or a user request.
 
 ## Watch out
 - Never run `bin/doom sync|up|bump|rollback|install|upgrade|gc` against the live install (`~/.config/doom-lite`, `~/.config/emacs`). Only the user runs `doom up`.

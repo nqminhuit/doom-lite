@@ -196,26 +196,6 @@ single file or nested compound statement of `and' and `or' statements."
              file))
     (file-attribute-size (file-attributes (file-truename file)))))
 
-;;;###autoload
-(defun doom-directory-size (dir)
-  "Returns the size of FILE (in DIR) in kilobytes."
-  (unless (file-directory-p dir)
-    (error "Directory %S does not exist" dir))
-  (if (executable-find "du")
-      (/ (string-to-number (cdr (doom-call-process "du" "-sb" dir)))
-         1024.0)
-    ;; REVIEW: This is slow and terribly inaccurate, but it's something
-    (dlet ((file-name-handler-alist dir)
-           (max-lisp-eval-depth 5000))
-      (let ((sum 0.0))
-        (dolist (attrs (directory-files-and-attributes dir nil nil t) sum)
-          (unless (member (car attrs) '("." ".."))
-            (cl-incf
-             sum (if (eq (nth 1 attrs) t) ; is directory
-                     (doom-directory-size (expand-file-name (car attrs) dir))
-                   (/ (nth 8 attrs) 1024.0)))))))))
-
-
 ;;
 ;;; * File read/write
 
@@ -390,6 +370,13 @@ optimizations for `binary' IO."
     (when (bound-and-true-p save-place-mode)
       (save-place-forget-unreadable-files))))
 
+(defun doom-files--destination (new-path old-path)
+  "Expand NEW-PATH; a directory name gets OLD-PATH's file name appended."
+  (let ((new-path (expand-file-name new-path)))
+    (if (directory-name-p new-path)
+        (concat new-path (file-name-nondirectory old-path))
+      new-path)))
+
 
 ;;
 ;;; * Commands
@@ -412,14 +399,16 @@ If FORCE-P, delete without confirmation."
       (error "File doesn't exist: %s" path))
     (unless (or force-p (y-or-n-p (format "Really delete %S?" short-path)))
       (user-error "Aborted"))
-    (let ((buf (current-buffer)))
+    (let ((buf (find-buffer-visiting path)))
       (unwind-protect
           (progn (delete-file path t) t)
         (if (file-exists-p path)
             (error "Failed to delete %S" short-path)
           ;; Ensures that windows displaying this buffer will be switched to
           ;; real buffers (`doom-real-buffer-p')
-          (doom/kill-this-buffer-in-all-windows buf t)
+          ;; Deleting a symlink leaves the file its buffer visits in place.
+          (when (and buf (not (file-exists-p (buffer-file-name buf))))
+            (doom/kill-this-buffer-in-all-windows buf t))
           (doom-files--update-refs path)
           (message "Deleted %S" short-path))))))
 
@@ -433,8 +422,8 @@ If FORCE-P, overwrite the destination file if it exists, without confirmation."
          current-prefix-arg))
   (unless (and buffer-file-name (file-exists-p buffer-file-name))
     (user-error "Buffer is not visiting any file"))
-  (let ((old-path (buffer-file-name (buffer-base-buffer)))
-        (new-path (expand-file-name new-path)))
+  (let* ((old-path (buffer-file-name (buffer-base-buffer)))
+         (new-path (doom-files--destination new-path old-path)))
     (make-directory (file-name-directory new-path) 't)
     (copy-file old-path new-path (or force-p 1))
     (find-file new-path)
@@ -451,10 +440,8 @@ If FORCE-P, overwrite the destination file if it exists, without confirmation."
          current-prefix-arg))
   (unless (and buffer-file-name (file-exists-p buffer-file-name))
     (user-error "Buffer is not visiting any file"))
-  (let ((old-path (buffer-file-name (buffer-base-buffer)))
-        (new-path (expand-file-name new-path)))
-    (when (directory-name-p new-path)
-      (setq new-path (concat new-path (file-name-nondirectory old-path))))
+  (let* ((old-path (buffer-file-name (buffer-base-buffer)))
+         (new-path (doom-files--destination new-path old-path)))
     (make-directory (file-name-directory new-path) 't)
     (rename-file old-path new-path (or force-p 1))
     (set-visited-file-name new-path t t)
@@ -536,14 +523,23 @@ which case it will save it without prompting."
   (let ((file (doom--sudo-file-path (buffer-file-name (buffer-base-buffer)))))
     (if-let* ((buffer (find-file-noselect file)))
         (let ((origin (current-buffer)))
-          (copy-to-buffer buffer (point-min) (point-max))
-          (unwind-protect
-              (with-current-buffer buffer
-                (save-buffer))
-            (unless (eq origin buffer)
-              (kill-buffer buffer))
-            (with-current-buffer origin
-              (revert-buffer t t))))
+          ;; `copy-to-buffer' erases its target first, so never onto itself.
+          (unless (eq origin buffer)
+            (save-restriction
+              (widen)
+              (copy-to-buffer buffer (point-min) (point-max))))
+          (let (saved)
+            (unwind-protect
+                (with-current-buffer buffer
+                  (save-buffer)
+                  (setq saved (not (buffer-modified-p))))
+              (unless (eq origin buffer)
+                (with-current-buffer buffer
+                  (set-buffer-modified-p nil))
+                (kill-buffer buffer))
+              (when saved
+                (with-current-buffer origin
+                  (revert-buffer t t))))))
       (user-error "Unable to open %S" file))))
 
 ;;;###autoload

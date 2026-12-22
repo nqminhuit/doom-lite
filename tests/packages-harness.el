@@ -11,41 +11,15 @@
 
 (defconst pbt-root th-root)
 
-(defvar doom-emacs-dir (file-name-as-directory pbt-root))
+(th-setup-doom-dirs "pbt" 'user 'data 'local 'state)
 
-(defvar doom-core-dir (expand-file-name "lisp/" pbt-root))
+;; `let'-bound by the tests below; declared here so the bindings are dynamic.
+(defvar doom-user-dir)
+(defvar doom-state-dir)
 
-(defvar doom-user-dir (file-name-as-directory (make-temp-file "pbt-user" t)))
+(th-stub-cli-output)
 
-(defvar doom-data-dir (file-name-as-directory (make-temp-file "pbt-data" t)))
-
-(defvar doom-local-dir (file-name-as-directory (make-temp-file "pbt-local" t)))
-
-(defvar doom-module-load-path nil)
-
-(defvar doom-state-dir (file-name-as-directory (make-temp-file "pbt-state" t)))
-
-(add-hook 'kill-emacs-hook
-          (lambda ()
-            (delete-directory doom-user-dir t)
-            (delete-directory doom-data-dir t)
-            (delete-directory doom-local-dir t)
-            (delete-directory doom-state-dir t)))
-
-(defvar pbt-output nil "Lines the CLI output macros printed, newest first.")
-
-;; Stand-ins for the CLI macros: (print! (kind FMT) ARGS...) or (print! FMT ARGS...).
-(defmacro print! (msg &rest args)
-  `(push (apply #'format ,(if (consp msg) (cadr msg) msg) (list ,@args)) pbt-output))
-
-(defmacro print-group! (&rest body) (macroexp-progn body))
-
-(defmacro format! (msg &rest args) `(format ,msg ,@args))
-
-(th-load-core "lisp/lib/files.el" "lisp/lib/process.el" "lisp/doom-modules.el"
-              "lisp/doom-packages.el"
-              ;; sh.el first: doom-packages-upgrade expands the `sh!` macro when it is loaded.
-              "lisp/cli/sh.el" "lisp/doom-packages-bump.el")
+(th-load-packages "lisp/doom-packages-bump.el")
 
 (defconst pbt-git-env
   '("GIT_CONFIG_GLOBAL=/dev/null" "GIT_CONFIG_NOSYSTEM=1"
@@ -121,7 +95,7 @@
                  (cons 'codeberg (format "file://%sup/%%s.git" pbt--root))))
           (doom-packages nil)
           (doom-disabled-packages nil)
-          (pbt-output nil))
+          (th-output nil))
      (unwind-protect
          (cl-letf (((symbol-function 'doom-packages--package-files)
                     (lambda () (cl-remove-if-not #'file-exists-p (list pbt--module-file pbt--user-file))))
@@ -159,7 +133,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
   (format "(package! %s\n  :recipe %s%s\n  :pin \"%s\")%s\n"
           name (pbt--recipe name) (or extra "") (or pin pbt-old) (or comment "")))
 
-(defun pbt--output () (string-join (reverse pbt-output) "\n"))
+(defun pbt--output () (string-join (reverse th-output) "\n"))
 
 (defun pbt--pin (name) (plist-get (cdr (assq name doom-packages)) :pin))
 
@@ -220,7 +194,7 @@ Does nothing if the dir is already a repo, so later edits stay uncommitted."
   "The per-update lines and the N-of-M line of the current output, with commit SHAs masked."
   (mapcar (lambda (l) (replace-regexp-in-string "\\b[0-9a-f]\\{7,40\\}\\b" "SHA" l))
           (cl-remove-if-not (lambda (l) (string-match-p "-> \\|repos have updates" l))
-                            (reverse pbt-output))))
+                            (reverse th-output))))
 
 (defun pbt--plan-fixture (bump)
   "Run BUMP in a fresh fixture of three in-tree pins (two behind, one current); return its plan lines."

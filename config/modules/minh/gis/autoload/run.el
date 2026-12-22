@@ -4,8 +4,7 @@
 ;; transients), so loading any cookie'd entry point pulls in what it calls.
 
 (require 'cl-lib)
-;; `string-trim' and friends were already being used on the assumption that
-;; something else had pulled these in.
+;; For `string-trim' and friends.
 (require 'subr-x)
 
 (defgroup gis nil
@@ -45,9 +44,11 @@ Nil disables the automatic fetch."
     (insert-file-contents file)
     (let (alist)
       (while (re-search-forward "^\\([^#=\n]+\\)=\\(.*\\)$" nil t)
-        (push (cons (string-trim (match-string 1))
-                    (split-string (match-string 2) "," t "[ \t]+"))
-              alist))
+        ;; Read both groups first: `string-trim' clobbers the match data.
+        (let ((key (match-string 1))
+              (value (match-string 2)))
+          (push (cons (string-trim key) (split-string value "," t "[ \t]+"))
+                alist)))
       alist)))
 
 (defun gis--config (key fallback)
@@ -187,9 +188,12 @@ spliced into the middle of the document and make it unparsable."
 (defun gis--read-branch (prompt &optional require-match)
   "Read a branch, prompting with PROMPT and offering the local branches gis knows.
 Unless REQUIRE-MATCH, any name is accepted, e.g. a branch that exists only on origin."
-  (let ((completion-ignore-case t)
-        (default-directory (gis--get-gis-marker)))
-    (completing-read prompt (gis--branches) nil require-match)))
+  (let* ((completion-ignore-case t)
+         (default-directory (gis--get-gis-marker))
+         (branch (completing-read prompt (gis--branches) nil require-match)))
+    (when (string-blank-p branch)
+      (user-error "No branch given"))
+    branch))
 
 (defun gis--branches ()
   "Return the branch names known to gis, for completion.

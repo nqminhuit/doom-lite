@@ -238,26 +238,6 @@
       (should (equal (car (lsc--read-saved "a")) "A"))
       (should-not (file-exists-p (lsc--file "b"))))))
 
-(ert-deftest lsc/after-switch-keeps-visible-scratch-buffers ()
-  (lsc--with-env
-    (let ((buf (doom-scratch-buffer nil nil lsc--dir)))
-      (switch-to-buffer buf)
-      (add-hook 'doom-switch-buffer-hook #'doom-persist-scratch-buffers-after-switch-h)
-      (doom-persist-scratch-buffers-after-switch-h)
-      (should (buffer-live-p buf))
-      (should (memq #'doom-persist-scratch-buffers-after-switch-h doom-switch-buffer-hook)))))
-
-(ert-deftest lsc/after-switch-kills-hidden-scratch-buffers-and-saves-them ()
-  (lsc--with-env
-    (let ((buf (doom-scratch-buffer nil nil lsc--dir)))
-      (with-current-buffer buf (insert "kept"))
-      (switch-to-buffer "*scratch*")
-      (add-hook 'doom-switch-buffer-hook #'doom-persist-scratch-buffers-after-switch-h)
-      (doom-persist-scratch-buffers-after-switch-h)
-      (should-not (buffer-live-p buf))
-      (should-not (memq #'doom-persist-scratch-buffers-after-switch-h doom-switch-buffer-hook))
-      (should (equal (car (lsc--read-saved "__default")) "kept")))))
-
 ;;; commands
 
 (ert-deftest lsc/open-scratch-buffer-pops-it-up ()
@@ -313,6 +293,26 @@
       (should (= (length (window-list)) 1))
       (doom/toggle-scratch-buffer nil nil 'same-window)
       (should (get-buffer-window buf)))))
+
+(ert-deftest lsc/toggle-scratch-buffer-prefix-arg-closes-window-keeps-text ()
+  (lsc--with-env
+    (split-window-below)
+    (doom/toggle-scratch-buffer nil nil 'same-window)
+    (let ((buf (get-buffer lsc--default-name)))
+      (with-current-buffer buf (insert "keep me"))
+      (doom/toggle-scratch-buffer '(4) nil 'same-window)
+      (should-not (get-buffer-window buf))
+      (should (equal (with-current-buffer buf (buffer-string)) "keep me")))))
+
+(ert-deftest lsc/toggle-scratch-buffer-only-window-closes-without-error ()
+  (lsc--with-env
+    (doom/toggle-scratch-buffer nil nil 'same-window)
+    (let ((buf (get-buffer lsc--default-name)))
+      (with-current-buffer buf (insert "keep me"))
+      (doom/toggle-scratch-buffer nil nil 'same-window)
+      (should-not (eq (window-buffer (selected-window)) buf))
+      (should (buffer-live-p buf))
+      (should (equal (with-current-buffer buf (buffer-string)) "keep me")))))
 
 (ert-deftest lsc/toggle-project-scratch-buffer-targets-project-buffer ()
   (lsc--with-env

@@ -20,8 +20,8 @@
 ;; How this works is: the system reads packages.el files located in each
 ;; activated module, your private config (`doom-user-dir'), and one in
 ;; `doom-core-dir'. These contain `package!' declarations that tell DOOM what
-;; packages to install and where from. To bump a package, edit its `:pin' and
-;; run 'doom sync'.
+;; packages to install and where from. To bump packages, run 'doom bump', which
+;; follows a recipe's `:branch'; or edit a `:pin' by hand and run 'doom sync'.
 ;;
 ;;; Code:
 
@@ -85,7 +85,7 @@ FMT takes the repo \"owner/name\"; :compare also takes the old and new revision.
   "The :files a recipe gets when it has none (the .el files of a package, minus tests and generated files).")
 
 (defconst doom-packages--recipe-keys '(:host :repo :files :compile :branch)
-  "The keys a recipe may have. :branch is accepted but ignored; the pin decides.")
+  "The keys a recipe may have. Only `doom bump' reads :branch; the pin decides the checkout.")
 
 (defconst doom-packages--remote "origin")
 
@@ -240,7 +240,10 @@ PLIST has :remote, :pin and :packages."
        (("GIT_CONFIG" nil)
         ("GIT_CONFIG_NOSYSTEM" "1")
         ("GIT_CONFIG_GLOBAL" (or (getenv "DOOMGITCONFIG") "/dev/null"))
-        ("GIT_TERMINAL_PROMPT" "0"))
+        ("GIT_TERMINAL_PROMPT" "0")
+        ;; A stalled connection must fail rather than hang.
+        ("GIT_HTTP_LOW_SPEED_LIMIT" "1")
+        ("GIT_HTTP_LOW_SPEED_TIME" "30"))
      ,@body))
 
 (defun doom-packages--git (dir &rest args)
@@ -470,7 +473,7 @@ cloned or nil if unchanged, or with (error ERR . LAST-FAILURE)."
             (dolist (entry (if (file-directory-p source)
                                (doom-packages--dir-files source dest)
                              (list (cons source dest))))
-              (when-let* ((clash (assoc (cdr entry) files)))
+              (when-let* ((clash (rassoc (cdr entry) files)))
                 (unless (equal (car clash) (car entry))
                   (doom-packages--error package "files %s and %s both land at %s"
                                         (file-relative-name (car clash) repo-dir)
@@ -758,13 +761,6 @@ the installed packages on the `load-path'."
       plist)))
 
 ;;;###autoload
-(defun doom-package-set (package prop value)
-  "Set PROPERTY in PACKAGE's recipe to VALUE."
-  (setf (alist-get package doom-packages)
-        (plist-put (alist-get package doom-packages)
-                   prop value)))
-
-;;;###autoload
 (defun doom-package-recipe (package &optional prop nil-value)
   "Return PACKAGE's recipe with defaults filled in, or nil if it has none."
   (let ((plist (when-let* ((recipe (doom-package-get package :recipe)))
@@ -837,23 +833,10 @@ unless SKIP-UNREADABLE, which resumes scanning just after its start."
                          (read (current-buffer)))))
             (when form (funcall fn form beg (point)))))))))
 
-(defun doom-packages--read (file &optional noeval noerror)
+(defun doom-packages--read (file &optional noerror)
   (condition-case-unless-debug e
       (with-temp-buffer ; prevent buffer-local state from propagating
-        (if (not noeval)
-            (load file noerror 'nomessage 'nosuffix)
-          (when (file-exists-p file)
-            (insert-file-contents file)
-            ;; Scrape `package!' blocks from FILE for a comprehensive listing of
-            ;; packages used by this module. Unreadable forms must error out.
-            (doom-packages--map-package-forms
-             (lambda (form _beg _end)
-               (cl-destructuring-bind (_ name . plist) form
-                 (push (cons
-                        name (plist-put
-                              plist :modules
-                              (list (doom-module-context-key doom-module-context))))
-                       doom-packages)))))))
+        (load file noerror 'nomessage 'nosuffix))
     (user-error
      (user-error "%s" (error-message-string e)))
     (error
@@ -880,7 +863,7 @@ keys."
                                       key doom-module-packages-file)
                                      (doom-module-locate-path
                                       key doom-module-packages-file))))
-                 (doom-packages--read file nil 'noerror))))
+                 (doom-packages--read file 'noerror))))
       (with-doom-context 'package
         (let ((user? (assq :user module-list)))
           (when user?
@@ -998,16 +981,21 @@ failed to byte-compile."
   (let* ((plan (doom-packages--plan))
          (graph (mapcar (lambda (info) (cons (car info) (plist-get (cdr info) :deps))) plan))
          (state (doom-packages--read-state))
-         (new-state (seq-filter (lambda (entry) (assq (car entry) graph)) state))
          ;; Decided up front, in build order: a rebuilt dependency does not depend on how its build went.
          (todo (let (built)
                  (dolist (info plan)
                    (when (doom-packages--needs-build-p (car info) state info built force-p)
                      (push (car info) built)))
                  (nreverse built)))
+         ;; No entry until a build finishes, so an interrupted one is redone by the next sync.
+         (new-state (seq-filter (lambda (entry)
+                                  (and (assq (car entry) graph) (not (memq (car entry) todo))))
+                                state))
          (pending (copy-sequence todo))
          outcomes failed)
     (setq doom-packages--last-build-order nil)
+    (when todo
+      (doom-packages--write-state new-state))
     (unwind-protect
         (doom-packages--run-pool
          (seq-filter (lambda (info) (memq (car info) todo)) plan)
@@ -1035,7 +1023,6 @@ failed to byte-compile."
       (dolist (package (seq-filter (lambda (p) (assq p outcomes)) todo))
         (let ((result (cdr (assq package outcomes))))
           (push package doom-packages--last-build-order)
-          (setq new-state (assq-delete-all package new-state))
           (if (plist-get result :failed)
               (push package failed)
             (push (doom-packages--state-entry package) new-state))))
@@ -1132,7 +1119,8 @@ Accepts the following properties:
               (:exclude GLOB...) removes files. A directory is linked file by
               file. Defaults to `doom-packages--default-files'.
      :compile nil to skip byte-compiling this package.
-     :branch  Accepted but ignored; the pin decides.
+     :branch  The branch `doom bump' follows; the pin still decides what is
+              checked out.
    Any other key is an error at sync.
  :pin STR
    The full 40-character commit hash to check the package out at. Required for

@@ -598,8 +598,9 @@
 
 (ert-deftest mod-lookup/ffap-with-identifier-loads-ffap ()
   (when (featurep 'ffap) (unload-feature 'ffap t))
-  ;; Stub the fallbacks so only the missing `ffap-url-p' could fail.
-  (cl-letf (((symbol-function '+vertico/consult-fd-or-find) #'ignore)
+  ;; Stub the project check and fallbacks, so the run does not depend on the cwd; only the missing `ffap-url-p' could fail.
+  (cl-letf (((symbol-function 'doom-project-p) (lambda () t))
+            ((symbol-function '+vertico/consult-fd-or-find) #'ignore)
             ((symbol-function 'ffap-prompter) (lambda (_) "unused"))
             ((symbol-function 'find-file-at-point) #'ignore))
     (should (condition-case nil

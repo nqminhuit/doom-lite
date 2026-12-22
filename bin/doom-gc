@@ -1,5 +1,5 @@
 #!/usr/bin/env doomscript
-;;; bin/doom-gc --- clean up after profiles, packages, and logs -*- lexical-binding: t; mode: emacs-lisp -*-
+;;; bin/doom-gc --- remove unused packages, builds and native code -*- lexical-binding: t; mode: emacs-lisp -*-
 ;;; Commentary:
 ;;; Code:
 

@@ -380,6 +380,8 @@ don't offer any/enough real value to users.")
 ;;
 ;;; Keybinds
 
+(autoload 'ffap-other-window "ffap" nil t)
+
 ;; TODO: zu{q,w} - undo last marking
 
 (map! :v  "@"     #'+evil:apply-macro

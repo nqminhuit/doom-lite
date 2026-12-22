@@ -9,25 +9,11 @@
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 (defconst dsync-root th-root)
 
-(defvar doom-emacs-dir dsync-root)
-(defvar doom-core-dir (expand-file-name "lisp/" dsync-root))
-(defvar doom-user-dir (file-name-as-directory (make-temp-file "dsync-user" t)))
-(defvar doom-data-dir (file-name-as-directory (make-temp-file "dsync-data" t)))
-(defvar doom-local-dir (file-name-as-directory (make-temp-file "dsync-local" t)))
-(defvar doom-state-dir (file-name-as-directory (make-temp-file "dsync-state" t)))
-(defvar doom-module-load-path nil)
-
-(add-hook 'kill-emacs-hook
-          (lambda ()
-            (dolist (dir (list doom-user-dir doom-data-dir doom-local-dir doom-state-dir))
-              (delete-directory dir t))))
+(th-setup-doom-dirs "dsync" 'user 'data 'local 'state)
 
 (load (expand-file-name "lisp/doom.el" dsync-root) nil t)
-(th-load-core)
-(load (expand-file-name "lisp/doom-cli.el" dsync-root) nil t)
-(load (expand-file-name "lisp/doom-modules.el" dsync-root) nil t)
-(load (expand-file-name "lisp/doom-packages.el" dsync-root) nil t)
-(load (expand-file-name "lisp/doom-profiles.el" dsync-root) nil t)
+;; The real CLI macros come with doom-cli.el, so no output stubs here.
+(th-load-packages "lisp/doom-cli.el" "lisp/doom-profiles.el")
 (setq doom-profile (make-doom-profile :name "default" :active-p t))
 (cl-letf (((symbol-function 'run!) #'ignore))
   (load (expand-file-name "bin/doom-sync" dsync-root) nil t))
@@ -83,10 +69,11 @@
       (kill-buffer (doom-cli-context-stderr ctx)))))
 
 (defmacro dsync--with-fresh-state (&rest body)
-  "Run BODY with no sync record, no failed packages and the prompt answering yes."
+  "Run BODY with no sync record, no envvar file, no failed packages and the prompt answering yes."
   (declare (indent 0))
   `(let ((dsync--failed nil) (dsync--answer t))
      (when (file-exists-p (dsync--sync-file)) (delete-file (dsync--sync-file)))
+     (when (file-exists-p (doom-env-file)) (delete-file (doom-env-file)))
      ,@body))
 
 (ert-deftest dsync-fresh-install-builds-without-asking ()
@@ -156,5 +143,79 @@
     (setq dsync--failed '(some-package))
     (should (equal (dsync--run nil) '(1)))
     (should (member 'profile dsync--calls))))
+
+;;; Envvar file: when `sync' regenerates it, keeps it or deletes it
+
+(defun dsync--env-call-p (call)
+  (and (consp call) (eq (car call) 'call) (eq (car (cadr call)) 'env)))
+
+(defun dsync--file-string (file)
+  (with-temp-buffer
+    (insert-file-contents file)
+    (buffer-string)))
+
+(defun dsync--write-env ()
+  (make-directory (file-name-directory (doom-env-file)) t)
+  (with-temp-file (doom-env-file)
+    (insert "(setq dsync-env t)\n")))
+
+(ert-deftest dsync-env-file-kept-when-run-by-emacs ()
+  ;; `doom/reload' compiles in comint mode, which reports itself as comint.
+  (dolist (inside '("31.1,comint" "31.1,compile"))
+    (dsync--with-fresh-state
+      (dsync--write-env)
+      (let ((before (dsync--file-string (doom-env-file))))
+        (with-environment-variables (("INSIDE_EMACS" inside))
+          (should (eq (dsync--run nil) t)))
+        (should-not (cl-find-if #'dsync--env-call-p dsync--calls))
+        (should (equal (dsync--file-string (doom-env-file)) before))))))
+
+(ert-deftest dsync-env-file-regenerated-when-not-inside-emacs ()
+  (dsync--with-fresh-state
+    (dsync--write-env)
+    (with-environment-variables (("INSIDE_EMACS" nil))
+      (should (eq (dsync--run nil) t)))
+    (should (member (list 'call (list 'env "--reload" (doom-env-file))) dsync--calls))))
+
+(ert-deftest dsync-env-file-regenerated-in-a-terminal-inside-emacs ()
+  (dsync--with-fresh-state
+    (dsync--write-env)
+    (with-environment-variables (("INSIDE_EMACS" "ghostel"))
+      (should (eq (dsync--run nil) t)))
+    (should (member (list 'call (list 'env "--reload" (doom-env-file))) dsync--calls))))
+
+(ert-deftest dsync-env-file-regenerated-by-env-flag-inside-emacs ()
+  (dsync--with-fresh-state
+    (dsync--write-env)
+    (with-environment-variables (("INSIDE_EMACS" "31.1,comint"))
+      (should (eq (dsync--run '((env . :yes))) t)))
+    (should (member (list 'call (list 'env "--reload" (doom-env-file))) dsync--calls))))
+
+(ert-deftest dsync-env-file-created-with-env-flag-when-missing ()
+  (dsync--with-fresh-state
+    (with-environment-variables (("INSIDE_EMACS" nil))
+      (should (eq (dsync--run '((env . :yes))) t)))
+    (should (member (list 'call (list 'env "--reload" (doom-env-file))) dsync--calls))
+    (should (file-directory-p (file-name-directory (doom-env-file))))))
+
+(ert-deftest dsync-env-file-not-created-when-missing-and-no-flag ()
+  (dsync--with-fresh-state
+    (with-environment-variables (("INSIDE_EMACS" nil))
+      (should (eq (dsync--run nil) t)))
+    (should-not (cl-find-if #'dsync--env-call-p dsync--calls))))
+
+(ert-deftest dsync-env-file-deleted-by-no-flag ()
+  (dsync--with-fresh-state
+    (dsync--write-env)
+    (should (eq (dsync--run '((env . :no))) t))
+    (should-not (file-exists-p (doom-env-file)))
+    (should-not (cl-find-if #'dsync--env-call-p dsync--calls))))
+
+(ert-deftest dsync-reload-skips-ensure-and-gc-and-keeps-sync-record ()
+  (dsync--with-fresh-state
+    (dsync--write-sync "30.2" (doom-sync--system-hash))
+    (should (eq (dsync--run '((reload? . t))) t))
+    (should (equal (reverse dsync--calls) '(profile)))
+    (should (equal (dsync--read-sync) (cons "30.2" (doom-sync--system-hash))))))
 
 ;;; doom-sync-tests.el ends here

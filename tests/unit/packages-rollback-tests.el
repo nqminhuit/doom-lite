@@ -4,6 +4,9 @@
 
 (load (expand-file-name "../packages-harness.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 
+(defvar doom-user-dir)
+(defvar doom-state-dir)
+
 (defconst prt-nothing "Nothing to roll back")
 
 (defmacro prt--with-env (&rest body)
@@ -33,7 +36,7 @@
     (pcase-let ((`(,mod ,user ,a2 ,_b2) (prt--bump-two-files)))
       (should-not (equal (pbt--slurp pbt--module-file) mod))
       (should (file-exists-p (doom-packages--rollback-file)))
-      (setq pbt-output nil)
+      (setq th-output nil)
       (should (prt--rollback t))
       (should (equal (pbt--slurp pbt--module-file) mod))
       (should (equal (pbt--slurp pbt--user-file) user))
@@ -48,7 +51,8 @@
     (prt--bump-two-files)
     (with-temp-file pbt--user-file (insert "edited\n"))
     (let ((module (pbt--slurp pbt--module-file)))
-      (should-error (prt--rollback t) :type 'user-error)
+      (let ((err (should-error (prt--rollback t) :type 'user-error)))
+        (should (string-match-p "uncommitted changes" (cadr err))))
       (should (equal (pbt--slurp pbt--user-file) "edited\n"))
       (should (equal (pbt--slurp pbt--module-file) module))
       (should (file-exists-p (doom-packages--rollback-file))))))
@@ -454,3 +458,159 @@
         (should (string-match-p "git pull failed" (cadr err)))
         (should (equal (pbt--head clone) head))
         (should-not (file-exists-p (doom-packages--rollback-file)))))))
+
+;;; Preflight: edited files, unfinished operations, staged changes, notes
+
+(ert-deftest prt-bump-files-record-refuses-edited-file ()
+  (prt--with-env
+    (pbt--write pbt--module-file (pbt--decl 'a pbt-old))
+    (let ((before-b64 (doom-packages--file-bytes pbt--module-file)))
+      (pbt--write pbt--module-file (pbt--decl 'a (make-string 40 ?2)))
+      (doom-packages--rollback-save
+       (list :type 'bump-files :time "2026-01-01T00:00:00+0000" :repos nil
+             :files (list (list pbt--module-file :before before-b64
+                                :after-hash (doom-packages--bytes-hash (doom-packages--file-bytes pbt--module-file))))))
+      (pbt--write pbt--module-file "edited\n")
+      (let ((err (should-error (prt--rollback t) :type 'user-error)))
+        (should (string-match-p "changed since the bump" (cadr err))))
+      (should (equal (pbt--slurp pbt--module-file) "edited\n"))
+      (should (file-exists-p (doom-packages--rollback-file))))))
+
+(defun prt--git-may-fail (dir &rest args)
+  "Run git ARGS in DIR and return its exit status; for steps that are meant to conflict."
+  (let ((default-directory (file-name-as-directory dir))
+        (process-environment (append pbt-git-env process-environment)))
+    (with-temp-buffer (apply #'call-process "git" nil t nil args))))
+
+(defun prt--conflict-setup (dir)
+  "Commit a base of other.txt in DIR, then two edits to it; return the sha of the first edit."
+  (pbt--write (concat dir "other.txt") "base\n")
+  (pbt--git dir "add" "-A")
+  (pbt--git dir "commit" "--quiet" "-m" "Base other")
+  (pbt--write (concat dir "other.txt") "x\n")
+  (pbt--git dir "commit" "--quiet" "-am" "Other to x")
+  (prog1 (pbt--git dir "rev-parse" "HEAD")
+    (pbt--write (concat dir "other.txt") "y\n")
+    (pbt--git dir "commit" "--quiet" "-am" "Other to y")))
+
+(defun prt--start-merge (dir base)
+  "Start a conflicting merge in DIR of a branch that edits other.txt from BASE."
+  (pbt--git dir "checkout" "--quiet" "-b" "side" base)
+  (pbt--write (concat dir "other.txt") "z\n")
+  (pbt--git dir "commit" "--quiet" "-am" "Other to z")
+  (pbt--git dir "checkout" "--quiet" "main")
+  (prt--git-may-fail dir "merge" "--no-edit" "side"))
+
+(defun prt--unfinished-case (op ref)
+  "Rollback refuses while the conflicting OP is unfinished, leaving its state alone."
+  (prt--with-env
+    (let* ((emacs (pbt--bump-a))
+           (x (prt--conflict-setup emacs)))
+      (pcase op
+        ("revert" (prt--git-may-fail emacs "revert" "--no-edit" x))
+        ("cherry-pick" (prt--git-may-fail emacs "cherry-pick" x))
+        ("merge" (prt--start-merge emacs (concat x "^"))))
+      (pbt--write (concat emacs "other.txt") "resolved\n")
+      (should (file-exists-p (concat emacs ".git/" ref)))
+      (let ((head (pbt--head emacs))
+            (status (pbt--git emacs "status" "--porcelain")))
+        (let ((err (should-error (prt--rollback t) :type 'user-error)))
+          (should (string-match-p (format "unfinished %s" op) (cadr err))))
+        (should (equal (pbt--slurp (concat emacs "other.txt")) "resolved\n"))
+        (should (equal (pbt--git emacs "status" "--porcelain") status))
+        (should (equal (pbt--head emacs) head))
+        (should (file-exists-p (concat emacs ".git/" ref)))))))
+
+(ert-deftest prt-unfinished-revert-refuses ()
+  (prt--unfinished-case "revert" "REVERT_HEAD"))
+
+(ert-deftest prt-unfinished-cherry-pick-refuses ()
+  (prt--unfinished-case "cherry-pick" "CHERRY_PICK_HEAD"))
+
+(ert-deftest prt-unfinished-merge-refuses ()
+  (prt--unfinished-case "merge" "MERGE_HEAD"))
+
+(ert-deftest prt-staged-file-refuses-revert-of-pushed-bump ()
+  (prt--with-env
+    (let ((emacs (pbt--bump-a)))
+      (pbt--git emacs "push" "--quiet" "-u" "origin" "main")
+      (pbt--write (concat emacs "staged.txt") "staged\n")
+      (pbt--git emacs "add" "staged.txt")
+      (let ((head (pbt--head emacs)))
+        (let ((err (should-error (prt--rollback t) :type 'user-error)))
+          (should (string-match-p "staged changes" (cadr err))))
+        (should (equal (pbt--git emacs "diff" "--cached" "--name-only") "staged.txt"))
+        (should (equal (pbt--head emacs) head))))))
+
+(ert-deftest prt-staged-file-survives-drop-of-unpushed-head-bump ()
+  (prt--with-env
+    (let ((emacs (pbt--bump-a)))
+      (pbt--write (concat emacs "staged.txt") "staged\n")
+      (pbt--git emacs "add" "staged.txt")
+      (should (prt--rollback t))
+      (should (equal (pbt--git emacs "log" "-1" "--format=%s") "base"))
+      (should (equal (pbt--slurp (concat emacs "staged.txt")) "staged\n")))))
+
+(ert-deftest prt-operation-begun-while-prompt-is-open-is-left-alone ()
+  (prt--with-env
+    (let ((emacs (pbt--bump-a)))
+      (pbt--git emacs "push" "--quiet" "-u" "origin" "main")
+      (let* ((x (prt--conflict-setup emacs))
+             (head (pbt--head emacs)))
+        (cl-letf (((symbol-function 'y-or-n-p)
+                   (lambda (&rest _)
+                     (prt--git-may-fail emacs "revert" "--no-edit" x)
+                     t)))
+          (should-error (doom-packages-rollback) :type 'user-error))
+        (should (file-exists-p (concat emacs ".git/REVERT_HEAD")))
+        (should (equal (pbt--head emacs) head))
+        (should (string-match-p "other.txt" (pbt--git emacs "status" "--porcelain")))))))
+
+(defun prt--up-notes-case (untrack)
+  "Roll back a doom up pull whose undo would bring back notes.txt, which the clone has untracked.
+UNTRACK is called with the remote's dir to change notes.txt in the pulled commit."
+  (prt--with-env
+    (pcase-let ((`(,remote . ,clone) (prt--up-setup)))
+      (pbt--write (concat remote "notes.txt") "tracked\n")
+      (pbt--git remote "add" "-A")
+      (pbt--git remote "commit" "--quiet" "-m" "Track notes")
+      (pbt--git clone "pull" "--quiet" "--ff-only")
+      (let ((from (doom-packages--checkout-head clone)))
+        (funcall untrack remote)
+        (pbt--git remote "add" "-A")
+        (pbt--git remote "commit" "--quiet" "-m" "Untrack notes")
+        (pbt--git clone "pull" "--quiet" "--ff-only")
+        (doom-packages-record-up clone from (doom-packages--checkout-head clone)))
+      (pbt--write (concat clone "notes.txt") "mine\n")
+      (let ((head (doom-packages--checkout-head clone)))
+        (let ((err (should-error (prt--rollback t) :type 'user-error)))
+          (should (string-match-p "would overwrite untracked files" (cadr err)))
+          (should (string-match-p "notes.txt" (cadr err))))
+        (should (equal (pbt--slurp (concat clone "notes.txt")) "mine\n"))
+        (should (equal (doom-packages--checkout-head clone) head))))))
+
+(ert-deftest prt-up-rollback-refuses-to-overwrite-ignored-notes ()
+  (prt--up-notes-case
+   (lambda (remote)
+     (pbt--git remote "rm" "--quiet" "notes.txt")
+     (pbt--write (concat remote ".gitignore") "notes.txt\n"))))
+
+(ert-deftest prt-up-rollback-refuses-to-overwrite-renamed-notes ()
+  (prt--up-notes-case
+   (lambda (remote) (pbt--git remote "mv" "notes.txt" "renamed.txt"))))
+
+(ert-deftest prt-up-rollback-keeps-unrelated-untracked-file ()
+  (prt--with-env
+    (pcase-let* ((`(,remote . ,clone) (prt--up-setup))
+                 (`(,_from . ,_to) (prt--up-pull remote clone)))
+      (pbt--write (concat clone "scratch.txt") "x\n")
+      (should (prt--rollback t))
+      (should (equal (pbt--slurp (concat clone "scratch.txt")) "x\n")))))
+
+(ert-deftest prt-commit-action-is-drop-in-linked-worktree ()
+  (prt--with-env
+    (let* ((emacs (pbt--bump-a))
+           (head (pbt--head emacs))
+           (wt (concat pbt--root "wt")))
+      (pbt--git emacs "worktree" "add" "--quiet" "-b" "wt" wt head)
+      (should (eq (doom-packages--commit-action (list :dir wt :sha head :pushed nil)) 'drop)))))

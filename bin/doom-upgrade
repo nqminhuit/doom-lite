@@ -21,4 +21,9 @@ Records the pull so 'doom rollback' can undo it. Aborts if the checkout has unco
     (exit! "doom" "sync" (if nobuild? "-B")))
   t)
 
+;;
+;;; * Execute
+
+(run! "upgrade" (cdr (member "--" argv)))
+
 ;;; doom-upgrade ends here

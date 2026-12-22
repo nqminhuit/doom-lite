@@ -368,7 +368,7 @@ config blocks in your private config."
        ":")
     (find-file (expand-file-name file doom-emacs-dir))
     (goto-char (point-min))
-    (forward-line (1- line))
+    (forward-line (1- (string-to-number line)))
     (recenter)))
 
 ;;;###autoload

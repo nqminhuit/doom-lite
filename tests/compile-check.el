@@ -1,4 +1,4 @@
-;;; compile-check.el --- byte-compile core lisp/ and fail on real warnings -*- lexical-binding: t; no-byte-compile: t; -*-
+;;; compile-check.el --- byte-compile lisp/ and config/modules/minh/, fail on real warnings -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;; Run via tests/compile-check.sh. Loads every core file first (the way Doom
 ;; does at runtime, so macros and functions are known), then byte-compiles each
@@ -52,7 +52,7 @@
 
 ;; Packages are not installed here, so their functions and variables are always unknown in
 ;; config files. Those two classes are enforced there only for names this repo defines.
-(defconst cc-config-repo-name "\\`\\(?:m[-/]\\|mtime/\\|my[-/]\\|gis[-/]\\|prot-\\|\\+\\)"
+(defconst cc-config-repo-name "\\`\\(?:m[-/]\\|mtime/\\|my[-/]\\|gis[-/]\\|prot-\\|containerfile-\\|powershell-\\|evil-change-without-register\\'\\|\\+\\)"
   "Prefixes of the symbols defined by config/modules/minh.")
 
 (defconst cc-config-lenient '("function not known to be defined" "free variable"))

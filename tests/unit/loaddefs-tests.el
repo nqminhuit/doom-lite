@@ -5,39 +5,23 @@
 (require 'subr-x)
 
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
-(defconst ldt--root th-root)
+(defconst ldt--core-files
+  '("lisp/lib/files.el" "lisp/lib/process.el" "lisp/doom-modules.el" "lisp/cli/loaddefs.el")
+  "The doom core pieces doom-loaddefs needs, on top of lisp/doom-lib.el.")
 
 (defvar ldt--bootstrap
   (format "(progn
   (require 'subr-x)
-  (defvar doom-emacs-dir %S)
-  (defvar doom-core-dir (expand-file-name \"lisp/\" doom-emacs-dir))
-  (defvar doom-user-dir (file-name-as-directory (make-temp-file \"ldt-user\" t)))
-  (defvar doom-data-dir (file-name-as-directory (make-temp-file \"ldt-data\" t)))
-  (defvar doom-local-dir (file-name-as-directory (make-temp-file \"ldt-local\" t)))
-  (defvar doom-module-load-path nil)
-  (defmacro print! (&rest _) nil)
-  (defmacro print-group! (&rest body) (macroexp-progn body))
-  (dolist (f '(\"lisp/doom-lib.el\" \"lisp/lib/files.el\" \"lisp/lib/process.el\"
-               \"lisp/doom-modules.el\" \"lisp/cli/loaddefs.el\"))
-    (load (expand-file-name f doom-emacs-dir) nil t)))"
-                  ldt--root)
-  "Form that loads the doom core pieces doom-loaddefs needs, for `emacs --batch'.")
+  (load %S nil t)
+  (th-setup-doom-dirs \"ldt\" 'user 'data 'local)
+  (th-stub-cli-output)
+  (apply #'th-load-core '%S))"
+          (th-path "tests/test-helper.el") ldt--core-files)
+  "Form that sets up the doom core for a fresh `emacs --batch', as the parent does.")
 
-(unless (fboundp 'doom-loaddefs-scan)
-  (eval `(progn
-           (defvar doom-emacs-dir ,ldt--root)
-           (defvar doom-core-dir (expand-file-name "lisp/" doom-emacs-dir))
-           (defvar doom-user-dir (file-name-as-directory (make-temp-file "ldt-user" t)))
-           (defvar doom-data-dir (file-name-as-directory (make-temp-file "ldt-data" t)))
-           (defvar doom-local-dir (file-name-as-directory (make-temp-file "ldt-local" t)))
-           (defvar doom-module-load-path nil)
-           (defmacro print! (&rest _) nil)
-           (defmacro print-group! (&rest body) (macroexp-progn body))
-           (dolist (f '("lisp/doom-lib.el" "lisp/lib/files.el" "lisp/lib/process.el"
-                        "lisp/doom-modules.el" "lisp/cli/loaddefs.el"))
-             (load (expand-file-name f doom-emacs-dir) nil t)))
-        t))
+(th-setup-doom-dirs "ldt" 'user 'data 'local)
+(th-stub-cli-output)
+(apply #'th-load-core ldt--core-files)
 
 (defun ldt--fixture (contents)
   "Write CONTENTS to a temp .el file and return its path."

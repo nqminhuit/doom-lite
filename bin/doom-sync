@@ -71,13 +71,17 @@ files have gone stale."
       (print! (item "Using Emacs %s @ %s") emacs-version (path invocation-directory invocation-name)))
 
 
-    (let ((env-file
-           (doom-profile-dir t doom-profile-init-dir-name "05-doom-env.load.el")))
+    (let ((env-file (doom-env-file)))
       (cond ((eq env :no)
              (if (not (file-exists-p env-file))
                  (print! (item "No envvar file to delete. Skipping..."))
                (delete-file env-file)
                (print! (success "Deleted envvar file"))))
+            ;; `doom/reload' (which compiles in comint) would snapshot Emacs' own environment.
+            ((and (null env)
+                  (file-exists-p env-file)
+                  (string-match-p ",\\(?:compile\\|comint\\)\\'" (or (getenv "INSIDE_EMACS") "")))
+             (print! (item "Kept the envvar file; run 'doom sync --env' in a terminal to regenerate it")))
             ((or (file-exists-p env-file)
                  (eq env :yes))
              (make-directory (file-name-directory env-file) t)

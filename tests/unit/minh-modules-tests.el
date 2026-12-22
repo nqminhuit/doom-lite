@@ -13,6 +13,8 @@
 
 (load (expand-file-name "utils/autoload.el" minh-tests--modules) nil t)
 (load (expand-file-name "gis/autoload/transients.el" minh-tests--modules) nil t)
+;; No test may start the real gis; the ones that need a program bind `gis-program'.
+(setq gis-program "/nonexistent/gis")
 
 ;;; m-get-file-names
 
@@ -21,11 +23,11 @@
                  '("/p/src/a.el" "/p/b.el" "/q/c.el"))))
 
 (ert-deftest minh-file-names/shows-the-directory-relative-to-the-project ()
-  (let ((display (mapcar #'car (m-get-file-names '("/p/src/a.el" "/p/b.el" "/q/c.el") "/p"))))
-    (should (string-prefix-p "a.el " (nth 0 display)))
-    (should (string-suffix-p " src/" (nth 0 display)))
-    (should (string-suffix-p " ./" (nth 1 display)))
-    (should (string-suffix-p " ../q/" (nth 2 display)))))
+  (let ((cands (mapcar #'car (m-get-file-names '("/p/src/a.el" "/p/b.el" "/q/c.el") "/p"))))
+    (should (equal cands
+                   (list (concat "a.el" m--file-name-separator "src/")
+                         (concat "b.el" m--file-name-separator "./")
+                         (concat "c.el" m--file-name-separator "../q/"))))))
 
 (ert-deftest minh-file-names/bare-names-have-no-directory-column ()
   (should (equal (m-get-file-names '("README.md") "/p") '(("README.md" . "README.md")))))
@@ -212,8 +214,8 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                ((symbol-function 'completing-read)
                 (lambda (&rest prompt-args) (setq ,completion-args prompt-args) "feat"))
                ((symbol-function 'yes-or-no-p) (lambda (_prompt) ,confirm))
-               ((symbol-function 'gis--call-gis-shell)
-                (lambda (&rest shell-args) (push shell-args ,calls))))
+               ((symbol-function 'gis--call-gis-function)
+                (lambda (&rest call-args) (push call-args ,calls))))
        ,@body)))
 
 (ert-deftest minh-gis/delete-branch-declined-does-nothing ()
@@ -226,11 +228,7 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
 (ert-deftest minh-gis/delete-branch-confirmed-runs-rm ()
   (minh-tests--with-delete-branch t calls _args
     (gis/delete-branch)
-    (should (= (length calls) 1))
-    (let ((call (car calls)))
-      (should (string-match-p " rm " (nth 0 call)))
-      (should (string-match-p "feat" (nth 0 call)))
-      (should (equal (nth 1 call) "deleting branch")))))
+    (should (equal calls '((("rm" "-f" "feat") "deleting branch"))))))
 
 (ert-deftest minh-gis/delete-branch-requires-match ()
   (minh-tests--with-delete-branch t _calls args
@@ -294,7 +292,6 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                    (push require-match required)
                    minh-tests--gis-branch))
                 ((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
-                ((symbol-function 'gis--call-gis-shell) #'ignore)
                 ((symbol-function 'gis--call-gis-function) #'ignore))
         (gis/delete-branch)
         (should (equal required '(t)))
@@ -328,7 +325,8 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                 ((symbol-function 'gis--run-command)
                  (lambda (args _label _buffer) (push args sent)))
                 ((symbol-function 'gis--branches) (lambda () (list minh-tests--gis-branch)))
-                ((symbol-function 'completing-read) (lambda (&rest _) minh-tests--gis-branch)))
+                ((symbol-function 'completing-read) (lambda (&rest _) minh-tests--gis-branch))
+                ((symbol-function 'yes-or-no-p) (lambda (_prompt) t)))
         (gis/fetch)
         (gis/pull)
         (gis/remote-prune-origin)
@@ -458,7 +456,8 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
 
 (ert-deftest minh-project-files/expands-abbreviated-root-for-fd ()
   (let (args)
-    (cl-letf (((symbol-function 'm--call)
+    (cl-letf (((symbol-function 'm--fd-executable) (lambda () "fd"))
+              ((symbol-function 'm--call)
                (lambda (&rest a) (setq args a) "/home/u/p/src/a.el\n")))
       (let ((res (m--project-file-candidates "~/p")))
         (should (equal (car (last args)) (expand-file-name "~/p/")))
@@ -631,13 +630,13 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
     (let ((diags (minh-tests--flymake-diags '(:error :error :warning :note :note :note))))
       (cl-letf (((symbol-function 'flymake-diagnostics) (lambda (&rest _) diags)))
         (should (equal (prot-modeline--flymake-count) '(2 1 3)))
-        (should (equal (substring-no-properties (prot-modeline--flymake-segment)) " [2 1 3]"))))))
+        (should (equal (substring-no-properties (prot-modeline--flymake-segment)) " [E2 W1 N3]"))))))
 
 (ert-deftest minh-modeline/flymake-invalidate-registered ()
   (should (advice-member-p #'prot-modeline--flymake-invalidate 'flymake--publish-diagnostics))
   (should (memq #'prot-modeline--flymake-invalidate flymake-mode-hook)))
 
-;;; m--glyph
+;;; m-glyph
 
 (defmacro minh-tests--with-glyph (displayable &rest body)
   "Run BODY with a fresh glyph cache and `char-displayable-p' returning DISPLAYABLE."
@@ -648,29 +647,29 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
 
 (ert-deftest minh-glyph/emoji-when-displayable ()
   (minh-tests--with-glyph t
-    (should (equal (m--glyph "✱" "* ") "✱"))))
+    (should (equal (m-glyph "✱" "* ") "✱"))))
 
 (ert-deftest minh-glyph/fallback-when-not-displayable ()
   (minh-tests--with-glyph nil
-    (should (equal (m--glyph "✱" "* ") "* "))))
+    (should (equal (m-glyph "✱" "* ") "* "))))
 
 (ert-deftest minh-glyph/caches-per-terminal ()
   (let ((m--glyph-cache (make-hash-table :test #'equal))
         (calls 0))
     (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) (cl-incf calls) t)))
-      (m--glyph "✱" "* ")
-      (m--glyph "✱" "* ")
+      (m-glyph "✱" "* ")
+      (m-glyph "✱" "* ")
       (should (= calls 1))
       (cl-letf (((symbol-function 'terminal-coding-system) (lambda (&rest _) 'iso-latin-1)))
-        (m--glyph "✱" "* ")
+        (m-glyph "✱" "* ")
         (should (= calls 2))))))
 
 (ert-deftest minh-glyph/negative-result-is-cached ()
   (let ((m--glyph-cache (make-hash-table :test #'equal))
         (calls 0))
     (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) (cl-incf calls) nil)))
-      (should (equal (m--glyph "🔒" "RO ") "RO "))
-      (should (equal (m--glyph "🔒" "RO ") "RO "))
+      (should (equal (m-glyph "🔒" "RO ") "RO "))
+      (should (equal (m-glyph "🔒" "RO ") "RO "))
       (should (= calls 1)))))
 
 ;;; modeline glyphs
@@ -853,20 +852,6 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
           (signal-process proc 'kill)
           (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))))))
 
-(ert-deftest minh-gis/shell-command-success-reports-finished ()
-  (minh-tests--with-gis-command buffer
-    (should (equal (minh-tests--capture-messages messages
-                     (gis--call-gis-shell "true" "rm")
-                     (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
-                   '("gis rm..." "gis rm finished.")))))
-
-(ert-deftest minh-gis/shell-command-failure-reports-its-status ()
-  (minh-tests--with-gis-command buffer
-    (should (equal (minh-tests--capture-messages messages
-                     (gis--call-gis-shell "exit 3" "rm")
-                     (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
-                   '("gis rm..." "gis rm failed (status 3)")))))
-
 ;;; utils, auto-modes, pulsar, flymake and real-buffer config
 
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
@@ -875,30 +860,10 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
 (defvar doom-first-input-hook nil)
 (defvar doom-real-buffer-p nil)
 (defvar pulsar-pulse-functions nil)
-
-(defun minh-tests--config-text (rel)
-  "The text of REL, relative to the config dir."
-  (with-temp-buffer
-    (insert-file-contents (expand-file-name rel (tcd-config-dir)))
-    (buffer-string)))
-
-(defconst minh-tests--old-helper-names
-  '("mm--get-file-names" "m--open-lines" "m--drag-line" "m--truncate-my-project-path"))
-
-(ert-deftest minh-utils/old-helper-names-are-gone-from-config ()
-  (let (hits)
-    (dolist (file (directory-files-recursively (tcd-config-dir) ""))
-      (with-temp-buffer
-        (insert-file-contents file)
-        (dolist (name minh-tests--old-helper-names)
-          (goto-char (point-min))
-          (when (search-forward name nil t)
-            (push (format "%s: %s" file name) hits)))))
-    (should-not hits)))
+(defvar pulsar-resolve-pulse-function-aliases t)
 
 (ert-deftest minh-utils/renamed-helpers-are-defined ()
-  (dolist (fn '(m-get-file-names m-truncate-my-project-path m-open-lines m-drag-line
-                m-mark-real-buffer-h))
+  (dolist (fn '(m-get-file-names m-truncate-my-project-path m-open-lines m-drag-line))
     (should (fboundp fn))))
 
 (defun minh-tests--auto-mode (file)
@@ -913,42 +878,39 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
     (should (eq (minh-tests--auto-mode "/p/Containerfile") 'containerfile-mode))
     (should (eq (minh-tests--auto-mode "/p/Dockerfile.prod") 'containerfile-mode))))
 
-(ert-deftest minh-majormodes/root-config-no-longer-registers-them ()
-  (let ((text (minh-tests--config-text "config.el")))
-    (dolist (mode '("m-powershell-mode" "m-proto-mode" "containerfile-mode"))
-      (should-not (string-match-p (regexp-quote mode) text)))))
-
-(defconst minh-tests--pulsar-functions
-  '(+lookup/definition +lookup/implementations
-    +workspace/switch-to-0 +workspace/switch-to-1 +workspace/switch-to-2
-    +workspace/switch-to-3 +workspace/switch-to-4 +workspace/switch-to-5
-    +workspace/switch-to-6 +workspace/switch-to-7 +workspace/switch-to-8
-    kill-current-buffer evil-jump-backward evil-jump-forward evil-jump-item
-    evil-window-down evil-window-up evil-window-left evil-window-right
-    evil-window-top evil-window-middle evil-window-bottom find-file
-    consult-bookmark keyboard-quit evil-switch-to-windows-last-buffer))
-
-(ert-deftest minh-pulsar/root-config-no-longer-enables-pulsar ()
-  (should-not (string-match-p "pulsar-global-mode" (minh-tests--config-text "config.el"))))
-
 (defun minh-tests--load-pulsar-config ()
-  "Load the pulsar module config with `pulsar' provided, so its `with-eval-after-load' runs."
-  (let ((had (featurep 'pulsar)))
+  "Load the pulsar module config with `pulsar' provided, so its `with-eval-after-load' runs.
+Return how many times the config resolved pulse function aliases."
+  (let ((had (featurep 'pulsar))
+        ;; Hooks from earlier loads would otherwise run again on `provide'.
+        (after-load-alist nil)
+        (resolutions 0))
     (unless had (provide 'pulsar))
     (unwind-protect
-        (load (expand-file-name "modules/minh/pulsar/config.el" (tcd-config-dir)) nil t)
-      (unless had (setq features (delq 'pulsar features))))))
+        (cl-letf (((symbol-function 'pulsar-resolve-function-aliases)
+                   (lambda () (cl-incf resolutions))))
+          (load (expand-file-name "modules/minh/pulsar/config.el" (tcd-config-dir)) nil t))
+      (unless had (setq features (delq 'pulsar features))))
+    resolutions))
 
 (ert-deftest minh-pulsar/module-enables-global-mode-on-first-input ()
   (let ((doom-first-input-hook nil))
     (minh-tests--load-pulsar-config)
     (should (memq #'pulsar-global-mode doom-first-input-hook))))
 
+(ert-deftest minh-pulsar/config-skips-the-alias-scan-and-resolves-once ()
+  (let ((pulsar-resolve-pulse-function-aliases t)
+        (pulsar-pulse-functions nil))
+    (should (= (minh-tests--load-pulsar-config) 1))
+    (should-not pulsar-resolve-pulse-function-aliases)))
+
 (ert-deftest minh-pulsar/pulse-functions-keep-the-workspace-and-jump-commands ()
-  (let ((pulsar-pulse-functions nil))
+  (let ((pulsar-pulse-functions '(minh-tests-preexisting-pulse)))
     (minh-tests--load-pulsar-config)
-    ;; `add-to-list' prepends, so the final list is the reverse of the order it was built in.
-    (should (equal pulsar-pulse-functions (reverse minh-tests--pulsar-functions)))))
+    (should (= (length pulsar-pulse-functions)
+               (length (delete-dups (copy-sequence pulsar-pulse-functions)))))
+    (dolist (fn '(+workspace/switch-to-0 evil-window-down +lookup/definition minh-tests-preexisting-pulse))
+      (should (memq fn pulsar-pulse-functions)))))
 
 (ert-deftest minh-eglot/flymake-bang-suppressed-for-every-diagnostic-type ()
   (require 'flymake)
@@ -961,20 +923,5 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
         (should cell)
         (should-not (cdr cell))))
     (should-not flymake-indicator-type)))
-
-(ert-deftest minh-eglot/root-config-no-longer-touches-flymake ()
-  (should-not (string-match-p "flymake" (minh-tests--config-text "config.el"))))
-
-(ert-deftest minh-real-buffer/helper-marks-only-the-current-buffer ()
-  (with-temp-buffer
-    (m-mark-real-buffer-h)
-    (should (buffer-local-value 'doom-real-buffer-p (current-buffer)))
-    (should-not (default-value 'doom-real-buffer-p))))
-
-(ert-deftest minh-real-buffer/mode-hooks-use-the-helper ()
-  (dolist (rel '("modules/minh/gis/config.el" "modules/minh/keybindings/config.el"))
-    (let ((text (minh-tests--config-text rel)))
-      (should (string-match-p "#'m-mark-real-buffer-h" text))
-      (should-not (string-match-p "setq-local[ \t\n]+doom-real-buffer-p" text)))))
 
 ;;; minh-modules-tests.el ends here

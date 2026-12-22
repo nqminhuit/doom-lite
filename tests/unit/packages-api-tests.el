@@ -8,21 +8,12 @@
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 (defconst pa-test-root th-root)
 
-(defvar doom-emacs-dir pa-test-root)
-(defvar doom-core-dir (expand-file-name "lisp/" pa-test-root))
-(defvar doom-user-dir (file-name-as-directory (make-temp-file "pa-user" t)))
-(defvar pa-test-modules-dir (file-name-as-directory (make-temp-file "pa-mods" t))
+(defvar pa-test-tmp-root (th-setup-doom-dirs "pa-test" 'user))
+(defvar pa-test-modules-dir (expand-file-name "mods/" pa-test-tmp-root)
   "Module root outside the user dir, so modules are not recorded as user-overridden.")
-(defvar doom-module-load-path (list pa-test-modules-dir))
+(setq doom-module-load-path (list pa-test-modules-dir))
 
-(add-hook 'kill-emacs-hook
-          (lambda ()
-            (delete-directory doom-user-dir t)
-            (delete-directory pa-test-modules-dir t)))
-
-(th-load-core)
-(load (expand-file-name "lisp/doom-modules.el" pa-test-root) nil t)
-(load (expand-file-name "lisp/doom-packages.el" pa-test-root) nil t)
+(th-load-packages)
 
 (defconst pa-test-module '(:tools . pamod))
 

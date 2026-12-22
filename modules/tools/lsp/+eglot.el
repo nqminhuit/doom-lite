@@ -1,7 +1,7 @@
 ;;; tools/lsp/+eglot.el -*- lexical-binding: t; -*-
 
 (use-package! eglot
-  :commands eglot eglot-ensure
+  :commands eglot eglot-ensure eglot-rename eglot-code-actions
   :hook (eglot-managed-mode . +lsp-optimization-mode)
   :init
   (setq eglot-sync-connect 0

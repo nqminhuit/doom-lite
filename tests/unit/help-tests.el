@@ -9,6 +9,7 @@
 
 (load (expand-file-name "tests/config-dir.el" help-test--root) nil t)
 (th-load-core)
+(defvar doom-emacs-dir nil)
 (load (expand-file-name "lisp/lib/help.el" help-test--root) nil t)
 
 (defun help-test--describe (dir)
@@ -40,6 +41,21 @@
                 ((symbol-function 'describe-function) (lambda (sym) (push sym described))))
         (call-interactively #'doom/describe-active-minor-mode)))
     (should (equal described '(auto-fill-mode)))))
+
+(ert-deftest help/package-config-jumps-to-matching-line ()
+  (help-test--with-dir dir
+    (let ((file (expand-file-name "x.el" dir))
+          (doom-emacs-dir (file-name-as-directory dir)))
+      (write-region "l1\nl2\nl3\nl4\nl5\n" nil file nil 'silent)
+      (save-window-excursion
+        (cl-letf (((symbol-function 'doom--help-package-configs)
+                   (lambda (_) (list "x.el:3:match")))
+                  ((symbol-function 'completing-read)
+                   (lambda (&rest _) "x.el:3:match")))
+          (doom/help-package-config 'foo))
+        (should (equal buffer-file-name file))
+        (should (= (line-number-at-pos) 3))
+        (kill-buffer (current-buffer))))))
 
 (defconst help-test--banned '("doom-docs" "doom/docs" "doom/help-search-headings"))
 

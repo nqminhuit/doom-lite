@@ -185,19 +185,21 @@
 ;; so in a fresh session the filter did nothing.
 (with-eval-after-load 'xref
   (defun m/xref-filter-imports (xrefs)
-    "Filter out xref results that are in import statements, for Java files only."
-    (if (derived-mode-p 'java-ts-mode)
-        (seq-remove
-         (lambda (xref)
-           (let ((summary (xref-item-summary xref)))
-             (and summary
-                  (string-match-p "\\bimport\\b" summary))))
-         xrefs)
-      xrefs))
+    "Filter out XREFS that are on an import line."
+    (seq-remove
+     (lambda (xref)
+       (let ((summary (xref-item-summary xref)))
+         (and summary
+              (string-match-p "\\`\\s-*import\\s-" summary))))
+     xrefs))
 
   (defun m/xref--show-xrefs-around (orig-fn fetcher alist)
-    "Advice to filter xrefs only in Java files to skip import references."
-    (let ((filtered (m/xref-filter-imports (funcall fetcher))))
-      (funcall orig-fn (lambda () filtered) alist)))
+    "Advice to skip import references when searching from a Java buffer."
+    (funcall orig-fn
+             (if (derived-mode-p '(java-mode java-ts-mode))
+                 ;; A new fetch on every call, so refreshing *xref* is not stale.
+                 (lambda () (m/xref-filter-imports (funcall fetcher)))
+               fetcher)
+             alist))
 
   (advice-add 'xref--show-xrefs :around #'m/xref--show-xrefs-around))

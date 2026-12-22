@@ -6,10 +6,6 @@
 ;;;###autodef (setq treesit-auto-install-grammar 'never)
 (setq treesit-auto-install-grammar 'ask)
 
-;;;###autodef (fset 'tree-sitter! #'ignore)
-(defun tree-sitter! ()
-  (message "Old tree-sitter.el support is deprecated!"))
-
 ;;;###autodef (fset 'set-tree-sitter! #'ignore)
 (defun set-tree-sitter! (modes ts-mode &optional recipes)
   "Remap major MODES to TS-MODE.
@@ -49,7 +45,7 @@ pre-Emacs 31."
                        (and (fboundp ts-mode)
                             (not (autoloadp (symbol-function ts-mode)))))))
           (funcall drop)
-          ;; Not `defer-until!': its hook name hashes the unexpanded form, so every call shares one hook.
+          ;; Each call needs its own closure, so one mode's hook can't replace another's.
           (unless (funcall ready)
             (letrec ((hook (lambda (&rest _)
                              (when (funcall ready)

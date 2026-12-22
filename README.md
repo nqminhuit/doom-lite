@@ -84,7 +84,7 @@ After changing module declarations or package declarations, run `doom sync` usin
 
 For an explicit checkout, use `bin/doom sync` with `EMACSDIR` and `DOOMDIR` set as above.
 
-Every sync also rewrites the envvars file Emacs loads at startup from the environment of the shell running it, so run Doom commands from your own terminal. Claude Code session variables (`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_PID`, `CLAUDE_EFFORT`) are always left out.
+Every sync also rewrites the envvars file Emacs loads at startup from the environment of the shell running it, so run Doom commands from your own terminal. `doom/reload` inside Emacs keeps the existing file. Claude Code session variables (`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_PID`, `CLAUDE_EFFORT`) are always left out.
 
 ## Updating
 
@@ -108,7 +108,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 
 - Checks each pinned package's upstream (the recipe's `:branch`, if set) and lists the repos that moved, with a compare link each. Pass package names to check only those; packages sharing a repo move together.
 - On `y` it rewrites the `:pin`s, commits only those `packages.el` files (one commit per repo), then runs `doom sync` and `tests/smoke.sh` and pushes doom-lite only if both pass; otherwise the bump stays a local commit (fix it or `doom rollback`). `--no-smoke` skips the smoke test; `--push-pending` just pushes the last bump's commit. Pins in `config/packages.el` are part of this repository, so they are committed and pushed with the rest.
-- With every pin current it prints `All pins are current` and stops, without syncing.
+- With every pin current it prints `All pins are current` and stops, without syncing. If nothing moved but some repos could not be checked, it says how many and fails.
 - Refuses if a `packages.el` it would edit has uncommitted changes.
 - Pushing needs write access to the remote (the installed checkout uses SSH). If the push fails it warns and keeps the commit local; push it yourself later or rerun `doom bump --push-pending`.
 - A trailing version comment on the pin line (for example `; 4.7.1`) is dropped, since it goes stale.
@@ -119,7 +119,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 
 A pinned repo that cannot be resolved (e.g. a forge outage) fails the run at `bump`, since a fresh install would fail too.
 
-It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) a copy of that result as `last-result` and a one-line `last-status` (`ok <date> <n> updated`, `no-updates <date>` or `fail <date> <step> <log>`) next to it; it never commits or pushes, and leaves `~/.config/doom-lite` and this checkout alone. The canary skips the exact-layout fixture test (`DOOM_LAYOUT_FIXTURE_SKIP=1`) since a bump can change package file lists; after a real bump regenerate it with `emacs --batch -Q -l tests/unit/packages-layout-tests.el -f pl-test-write-fixture`.
+It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) a copy of that result as `last-result` and a one-line `last-status` (`ok <date> <n> updated`, `no-updates <date>` or `fail <date> <step> <log>`) next to it; it never commits or pushes, and leaves `~/.config/doom-lite` and this checkout alone.
 
 #### Daily canary on GitHub
 
@@ -132,11 +132,11 @@ Results: a failed run emails the user who last edited the cron line (GitHub's fa
 - Only the last `doom bump` or `doom up` is remembered (`rollback.eld` under the Doom state dir); with nothing recorded it prints `Nothing to roll back`.
 - After a bump, pushed-ness is checked against the upstream at rollback time. An unpushed bump commit that is still `HEAD` is dropped (`git reset --keep`); otherwise it is `git revert`ed, and the revert of a pushed bump is pushed. If a revert conflicts with a later commit, it undoes everything and stops.
 - After `doom up` it resets the checkout to where it was before the pull. The next `doom up` pulls those commits again until they are reverted on `master`.
-- Refuses if the commits left the history, the checkout moved on, or the files have uncommitted changes.
+- Refuses if the commits left the history, the checkout moved on, the files have uncommitted changes, a git operation (merge, rebase, revert or cherry-pick) is unfinished, unrelated changes are staged while a revert is needed, or undoing a `doom up` would overwrite an untracked file.
 
 ## Tests
 
-- `tests/run.sh`: smoke-test guards and unit tests. CI runs exactly this on every pull request and push to `master`, on Emacs 31.1.
+- `tests/run.sh`: the unit tests, the guard tests of the smoke and canary scripts, and the byte-compile check of `lisp/` and `config/modules/minh/` (`tests/compile-check.sh`). It runs one check per core at a time; set `TEST_JOBS` to change that. CI runs it on every pull request and push to `master`, on Emacs 31.1, and then requires the Evil tests not to be skipped.
 - `COVERAGE=1 tests/run.sh`: the same run under undercover.el, merging line coverage into `.coverage/resultset.json`; needs undercover, dash and shut-up cloned under `$UNDERCOVER_DEPS`. Then `tests/coverage-report.py` prints the table. CI shows it in the run summary of the `coverage` job (informational, not a merge gate).
 - `tests/smoke.sh`: starts a daemon on the socket `doom-smoke` and checks startup, keybindings, and Java/Go modes. Local only: CI does not run it. It needs a prior `EMACSDIR=$PWD/ DOOMDIR=$PWD/config/ bin/doom sync`.
 

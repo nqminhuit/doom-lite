@@ -5,6 +5,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # TEST_JOBS=N runs N checks at once (default: all cores); each writes its own log, printed in order below.
 njobs=${TEST_JOBS:-$(nproc)}
+[[ $njobs =~ ^[1-9][0-9]*$ ]] || { echo "TEST_JOBS must be a positive integer, got: $njobs" >&2; exit 2; }
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 

@@ -19,8 +19,8 @@
             line "\n")))
 
 (defun m--startup-glyph (emoji fallback)
-  "`m--glyph' when utils is loaded; this file also loads standalone under `emacs -Q'."
-  (if (fboundp 'm--glyph) (m--glyph emoji fallback) emoji))
+  "`m-glyph' when utils is loaded; this file also loads standalone under `emacs -Q'."
+  (if (fboundp 'm-glyph) (m-glyph emoji fallback) emoji))
 
 (defun m--package-count ()
   "Number of load-path entries added since startup (Doom's own formula)."
@@ -87,6 +87,10 @@
   (setq-local enable-local-variables nil))
 
 (define-key m-startup-mode-map (kbd "q") #'quit-window)
+(declare-function evil-define-key* "evil-core")
+;; Evil's normal state outranks the mode map, so `q' would record a macro.
+(with-eval-after-load 'evil
+  (evil-define-key* 'normal m-startup-mode-map (kbd "q") #'quit-window))
 
 (defun m-startup-buffer ()
   "Build (or rebuild) and return the startup buffer."
