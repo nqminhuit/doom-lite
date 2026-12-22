@@ -1,12 +1,16 @@
 ;;; minh/pulsar/config.el --- Description -*- lexical-binding: t; -*-
 
+(declare-function pulsar-resolve-function-aliases "ext:pulsar")
+
 (with-eval-after-load 'pulsar
 
   (setq pulsar-pulse t
         pulsar-delay 0.03
         pulsar-iterations 10
         pulsar-face 'ansi-color-blue
-        pulsar-highlight-face 'pulsar-blue)
+        pulsar-highlight-face 'pulsar-blue
+        ;; Otherwise every `pulsar-mode' activation scans all symbols.
+        pulsar-resolve-pulse-function-aliases nil)
 
   (dolist (func (append '(+lookup/definition
                           +lookup/implementations)
@@ -27,6 +31,8 @@
                           consult-bookmark
                           keyboard-quit
                           evil-switch-to-windows-last-buffer)))
-    (add-to-list 'pulsar-pulse-functions func)))
+    (add-to-list 'pulsar-pulse-functions func))
+
+  (pulsar-resolve-function-aliases))
 
 (add-hook 'doom-first-input-hook #'pulsar-global-mode)
