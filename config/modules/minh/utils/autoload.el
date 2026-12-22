@@ -304,12 +304,6 @@ If N is negative, insert N lines above."
           (insert (if use-hard-newlines hard-newline "\n")))))))
 
 
-;;;###autoload
-(defun m-mark-real-buffer-h ()
-  "Make this buffer count as real for `doom-real-buffer-p', despite a `*'-prefixed name.
-Meant for mode hooks, so `next-buffer'/`previous-buffer' do not skip it."
-  (setq-local doom-real-buffer-p t))
-
 (declare-function markdown-ts-mode "markdown-ts-mode")
 (declare-function markdown-ts-view-mode "markdown-ts-mode")
 

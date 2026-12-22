@@ -192,11 +192,3 @@ STATE, when non-nil, is the evil state keyword, repeated per key as `map!' reset
     (defun m/s3-dired-copy-key-h ()
       "Make `C' upload to a visible S3 listing, else plain `dired-do-copy'."
       (evil-local-set-key 'normal "C" #'s3-manager-dired-do-copy))))
-
-;; Same root cause, for podel: its buffers ("*podel*") also start with
-;; `*'.  `podel-list-mode-hook' alone covers every podel listing
-;; (containers/images/ps/stats), since they all derive from it and
-;; `provided-mode-derived-p' respects mode inheritance; unlike ecim,
-;; podel has no separate log major mode -- logs go through plain
-;; `async-shell-command', which Doom already treats as real.
-(add-hook! 'podel-list-mode-hook #'m-mark-real-buffer-h)

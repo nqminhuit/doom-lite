@@ -1,11 +1,13 @@
 ;;; minh/gis/config.el -*- lexical-binding: t; -*-
 
+(add-hook! 'gis-status-mode-hook
+  #'(lambda () (setq-local hl-line-face 'highlight)))
+
 ;; Its name starts with `*', which Doom's `doom-special-buffer-p' treats as
 ;; "unreal", so `next-buffer'/`previous-buffer' (via the frame buffer
 ;; predicate) would skip it.
-(add-hook! 'gis-status-mode-hook
-  #'(lambda () (setq-local hl-line-face 'highlight))
-  #'m-mark-real-buffer-h)
+(defvar doom-real-buffer-modes)
+(add-to-list 'doom-real-buffer-modes 'gis-status-mode)
 
 ;; A full-height panel at the left edge (`gis--beside-panel-a'); its own vslot
 ;; keeps other left popups out of its column.  `:quit nil' so ESC never closes it;

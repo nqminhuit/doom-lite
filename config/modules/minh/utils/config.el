@@ -27,3 +27,7 @@ of the block."
       args))
 
   (advice-add #'evil-write :filter-args #'m/evil-write-prevent-quote))
+
+;; podel's buffers start with `*', which Doom treats as unreal; every listing mode derives from this one.
+(defvar doom-real-buffer-modes)
+(add-to-list 'doom-real-buffer-modes 'podel-list-mode)
