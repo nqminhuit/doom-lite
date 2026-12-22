@@ -86,6 +86,8 @@ Runs `doom-before-reload-hook' first, then `doom-after-reload-hook' afterwards."
         (message "Config successfully reloaded!"))
     (user-error "Failed to reload your config")))
 
+(declare-function doom-env-file "doom-profiles")
+
 ;;;###autoload
 (defun doom/reload-env ()
   "Reloads your envvar file.
@@ -98,7 +100,7 @@ imported into Emacs."
   (interactive)
   (with-doom-context 'reload
     (require 'doom-profiles)
-    (let ((env-file (doom-profile-dir t doom-profile-init-dir-name "05-doom-env.load.el")))
+    (let ((env-file (doom-env-file)))
       (if (file-exists-p env-file)
           (load-file env-file)
         (user-error "No envvar file found! Run 'doom sync --env' in your shell to generate one!")))))

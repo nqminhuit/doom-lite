@@ -71,8 +71,7 @@ files have gone stale."
       (print! (item "Using Emacs %s @ %s") emacs-version (path invocation-directory invocation-name)))
 
 
-    (let ((env-file
-           (doom-profile-dir t doom-profile-init-dir-name "05-doom-env.load.el")))
+    (let ((env-file (doom-env-file)))
       (cond ((eq env :no)
              (if (not (file-exists-p env-file))
                  (print! (item "No envvar file to delete. Skipping..."))
