@@ -2,6 +2,9 @@
 
 (require 'gis-status (expand-file-name "status" (file-name-directory (macroexp-file-name))))
 
+(defvar m--file-name-separator)
+(declare-function m--consult-read-files "../../utils/autoload" (candidates &rest options))
+
 ;;;###autoload
 (defun gis/magit-status-at-point()
   "Open `magit-status' for the module of the row at point."
@@ -129,19 +132,22 @@ the module at point."
          ;; `gis files' prints module-relative paths, so this is the root
          ;; they are relative to.
          (candidates (m-get-file-names raw-candidates default-directory))
-         (selected (consult--read candidates
+         (selected (m--consult-read-files
+                                  candidates
                                   :lookup (lambda (selected &rest _) (cdr (assoc selected candidates)))
                                   :group
                                   (lambda (cand transform)
                                     (if transform
                                         cand
-                                      ;; A path with no directory part (a file
-                                      ;; at the module root) has no second
-                                      ;; field; group those under "/".
-                                      (let ((dir (cadr (split-string cand "\s" t))))
+                                      ;; CAND is either shown (property) or raw (separator).
+                                      (let ((dir (or (get-text-property 0 'm-file-dir cand)
+                                                     (when-let* ((sep (string-search m--file-name-separator cand)))
+                                                       (substring cand (1+ sep))))))
+                                        ;; A file at the module root has no directory.
                                         (if dir
                                             (upcase (car (file-name-split dir)))
                                           "/"))))
+                                  :annotate (m-file-name-affix)
                                   :require-match t
                                   :prompt "Find (modified vc) file: ")))
     (unless selected (user-error "No file selected"))

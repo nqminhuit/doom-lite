@@ -17,6 +17,12 @@ Built on demand so customising `m-fd-ignore-file' takes effect."
               (message "m-fd-ignore-file not found: %s (customize it); listing without it" ignore-file)
               (list "--exclude" ".git")))))
 
+(defun m--fd-executable ()
+  "Return the `fd' program name, or signal a `user-error' when there is none."
+  (or (bound-and-true-p doom-fd-executable)
+      (cl-find-if #'executable-find '("fdfind" "fd"))
+      (user-error "`fd' not found in `exec-path'; install fd, or run `doom sync --env' from a shell where it's on PATH and restart Emacs")))
+
 (defun m--call (program &rest args)
   "Run PROGRAM with ARGS and return its stdout as a string.
 Avoids `shell-command-to-string' (a slow shell startup per spawn).
@@ -36,6 +42,8 @@ Stderr is shown as a message, not returned; a non-zero exit signals."
       (delete-file stderr-file))))
 
 (defconst my-tmp-dir "/tmp/minh/")
+
+(defvar vertico-sort-function)
 
 (defvar m--glyph-cache (make-hash-table :test #'equal)
   "Whether a glyph is displayable, keyed on [TERMINAL GRAPHIC-P CODING CHAR].")
@@ -139,6 +147,9 @@ Falls back to `buffer-name` if nothing is found."
                  when result return result)
         (buffer-name))))
 
+(defconst m--file-name-separator "\t"
+  "Separates the base name from the directory in `m-get-file-names' candidates.")
+
 (defun m--align-separate (left right width)
   "Return a string concated by LEFT and RIGHT.
 While LEFT will be left aligned, and RIGHT will be right aligned within
@@ -157,16 +168,15 @@ so callers can hoist it out of a loop over thousands of candidates."
 
 ;;;###autoload
 (defun m-get-file-names (lst proj)
-  "Build an alist of (DISPLAY . PATH) from the file paths in LST.
-DISPLAY is the base name with the directory -- relative to PROJ --
-right-aligned in a shadowed column.
+  "Build an alist of (CANDIDATE . PATH) from the file paths in LST.
+CANDIDATE is the base name, followed by `m--file-name-separator' and the
+directory relative to PROJ if there is one.  `m-file-name-affix' lays it out.
 
 The relative directory is derived by slicing PROJ off the front of each
 path instead of calling `file-relative-name', which otherwise accounts
 for ~75% of this function's runtime (252ms of 335ms over 20k paths).
 Paths that do not live under PROJ fall back to `file-relative-name'."
-  (let* ((width (m--completion-column-width))
-         (prefix (and proj (not (string-empty-p proj)) (file-name-as-directory proj)))
+  (let* ((prefix (and proj (not (string-empty-p proj)) (file-name-as-directory proj)))
          (plen (length prefix))
          cand)
     (dolist (i lst (nreverse cand))
@@ -179,42 +189,63 @@ Paths that do not live under PROJ fall back to `file-relative-name'."
                     (if (= cut plen) "./" (substring i plen cut)))
                    ;; Relative paths, or siblings of PROJ needing "../".
                    (t (file-relative-name (substring i 0 cut) proj)))))
-        (push (cons (if dir
-                        (m--align-separate
-                         base (propertize dir 'face 'font-lock-comment-face) width)
-                      base)
-                    i)
+        (push (cons (if dir (concat base m--file-name-separator dir) base) i)
               cand)))))
 
+;;;###autoload
+(defun m-file-name-affix ()
+  "Return a consult `:annotate' function for `m-get-file-names' candidates.
+It right-aligns the directory, to the width of the window current now."
+  (let ((width (m--completion-column-width)))
+    (lambda (cand)
+      (list (if-let* ((sep (string-search m--file-name-separator cand)))
+                ;; `substring' keeps the completion highlights of CAND.
+                (let* ((dir (substring cand (1+ sep)))
+                       (plain (substring-no-properties dir)))
+                  (add-face-text-property 0 (length dir) 'font-lock-comment-face t dir)
+                  (let ((display (m--align-separate (substring cand 0 sep) dir width)))
+                    ;; The `:group' function gets this string, not CAND.
+                    (put-text-property 0 (length display) 'm-file-dir plain display)
+                    display))
+              cand)
+            "" ""))))
+
+;;;###autoload
+(defun m--consult-read-files (candidates &rest options)
+  "`consult--read' CANDIDATES with OPTIONS, sorted by history then alphabetically."
+  (let ((vertico-sort-function #'vertico-sort-history-alpha))
+    (apply #'consult--read candidates options)))
 
 (defun m--project-file-candidates (root)
   "Run `fd' in ROOT and return the `m-get-file-names' alist.
 ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs without a shell."
-  (let* ((root (file-name-as-directory (expand-file-name root)))
-         (files (split-string
-                 (apply #'m--call "fd" (append (m--fd-args) (list "." root)))
-                 "\n" t)))
-    ;; alist: (("display" . "realpath") ...).  `assoc' on it is O(n) but runs
-    ;; once per invocation -- a hash table costs more to build (4.7ms at 20k
-    ;; candidates) than the single lookup it saves.
-    (m-get-file-names files root)))
+  (with-delayed-gc!
+    (let* ((root (file-name-as-directory (expand-file-name root)))
+           (files (split-string
+                   (apply #'m--call (m--fd-executable) (append (m--fd-args) (list "." root)))
+                   "\n" t)))
+      ;; alist: (("display" . "realpath") ...).  `assoc' on it is O(n) but runs
+      ;; once per invocation -- a hash table costs more to build (4.7ms at 20k
+      ;; candidates) than the single lookup it saves.
+      (m-get-file-names files root))))
 
 ;;;###autoload
 (defun m/find-file ()
   "Find and open a file in the current project using `fd` and `consult'."
   (interactive)
   (require 'consult)
-  (unless (executable-find "fd")
-    (user-error "`fd' not found in `exec-path'; install fd, or run `doom sync --env' from a shell where it's on PATH and restart Emacs"))
+  (m--fd-executable)                     ; fail before asking about the project
   (let* ((project (project-current))
          (proj (or (and project (project-root project))
                    (user-error "Not in a project")))
          (resolved-cand (m--project-file-candidates proj)))
     (unless resolved-cand
       (user-error "No matching files found via fd in project"))
-    (when-let* ((selected (consult--read resolved-cand
+    (when-let* ((selected (m--consult-read-files
+                                        resolved-cand
                                         :lookup (lambda (sel &rest _) (cdr (assoc sel resolved-cand)))
                                         ;; :initial "!test "
+                                        :annotate (m-file-name-affix)
                                         :prompt "Find file: ")))
       (find-file selected)))
   (setq this-command 'find-file))

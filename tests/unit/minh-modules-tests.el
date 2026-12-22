@@ -23,11 +23,11 @@
                  '("/p/src/a.el" "/p/b.el" "/q/c.el"))))
 
 (ert-deftest minh-file-names/shows-the-directory-relative-to-the-project ()
-  (let ((display (mapcar #'car (m-get-file-names '("/p/src/a.el" "/p/b.el" "/q/c.el") "/p"))))
-    (should (string-prefix-p "a.el " (nth 0 display)))
-    (should (string-suffix-p " src/" (nth 0 display)))
-    (should (string-suffix-p " ./" (nth 1 display)))
-    (should (string-suffix-p " ../q/" (nth 2 display)))))
+  (let ((cands (mapcar #'car (m-get-file-names '("/p/src/a.el" "/p/b.el" "/q/c.el") "/p"))))
+    (should (equal cands
+                   (list (concat "a.el" m--file-name-separator "src/")
+                         (concat "b.el" m--file-name-separator "./")
+                         (concat "c.el" m--file-name-separator "../q/"))))))
 
 (ert-deftest minh-file-names/bare-names-have-no-directory-column ()
   (should (equal (m-get-file-names '("README.md") "/p") '(("README.md" . "README.md")))))
