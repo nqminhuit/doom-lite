@@ -412,14 +412,15 @@ If FORCE-P, delete without confirmation."
       (error "File doesn't exist: %s" path))
     (unless (or force-p (y-or-n-p (format "Really delete %S?" short-path)))
       (user-error "Aborted"))
-    (let ((buf (current-buffer)))
+    (let ((buf (find-buffer-visiting path)))
       (unwind-protect
           (progn (delete-file path t) t)
         (if (file-exists-p path)
             (error "Failed to delete %S" short-path)
           ;; Ensures that windows displaying this buffer will be switched to
           ;; real buffers (`doom-real-buffer-p')
-          (doom/kill-this-buffer-in-all-windows buf t)
+          (when buf
+            (doom/kill-this-buffer-in-all-windows buf t))
           (doom-files--update-refs path)
           (message "Deleted %S" short-path))))))
 
