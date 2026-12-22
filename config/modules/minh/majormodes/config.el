@@ -79,7 +79,7 @@ This list is canonicalized manually; duplicates are removed here.")
      '("\\$\\({\\)?[A-Za-z_][A-Za-z0-9_]*\\(}\\)?" . font-lock-variable-name-face)
 
      ;; JSON/exec-form punctuation (very small touch)
-     '("[][{},]" . font-lock-punctuation-face)
+     '("[][{},]" . 'font-lock-punctuation-face)
 
      ;; Heredoc starter: <<EOF or <<-'EOF' etc.  highlight the marker token
      ;; The quote group always matches, possibly empty: a \1 back-reference to a group
