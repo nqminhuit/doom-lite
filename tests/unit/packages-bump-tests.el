@@ -641,4 +641,24 @@
       (should (funcall bump '(:canary? t :suppress-prompts? t)))
       (should called))))
 
+;;; The files a bump rewrites
+
+(ert-deftest pbt-package-files-are-the-enabled-ones-in-load-order ()
+  (let* ((root (file-name-as-directory (make-temp-file "pbt-mods" t)))
+         (doom-modules nil)
+         (files (cl-loop for name in '("late" "early" "off")
+                         collect (format "%stools/%s/packages.el" root name))))
+    (unwind-protect
+        (progn
+          (dolist (file files) (make-directory (file-name-directory file) t) (pbt--write file ""))
+          (make-directory (concat root "tools/bare") t)
+          (doom-modules-initialize)
+          (cl-loop for (name depth) in '((late 50) (bare 0) (early -50))
+                   do (doom-module--put (cons :tools name) :path (format "%stools/%s/" root name)
+                                        :depth (cons depth depth)))
+          (should (equal (cl-remove-if-not (lambda (file) (string-prefix-p root file))
+                                           (doom-packages--package-files))
+                         (list (nth 1 files) (nth 0 files)))))
+      (delete-directory root t))))
+
 ;;; packages-bump-tests.el ends here
