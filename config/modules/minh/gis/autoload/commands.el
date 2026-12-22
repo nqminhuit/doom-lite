@@ -33,9 +33,12 @@ the module at point."
   (let* ((completion-ignore-case t)
          (default-directory (gis--get-gis-marker))
          (branch-name (read-string "Create branch: "))
-         (modules (completing-read-multiple "Modules: "
-                                            (gis--parse-modules)
-                                            #'prot-common-crm-exclude-selected-p)))
+         (modules (progn
+                    (when (string-blank-p branch-name)
+                      (user-error "No branch given"))
+                    (completing-read-multiple "Modules (empty for all): "
+                                              (gis--parse-modules)
+                                              #'prot-common-crm-exclude-selected-p))))
     (gis--call-gis-function (append (list "cb" branch-name) modules)
                             "branching" t)))
 
@@ -45,20 +48,21 @@ the module at point."
   (let ((branch (gis--read-branch "Branch to delete: " t)))
     (unless (yes-or-no-p (format "Delete branch %s in all modules? " branch))
       (user-error "Aborted"))
-    (gis--call-gis-shell (format "yes | %s rm %s" gis-program
-                                 (shell-quote-argument branch))
-                         "deleting branch")))
+    (gis--call-gis-function (list "rm" "-f" branch) "deleting branch")))
 
 ;;;###autoload
 (defun gis/push(&rest args)
   (interactive)
-  (let ((branch-name (gis--read-branch "Branch to push: " t)))
+  (let ((branch-name (gis--read-branch "Branch to push: " t))
+        ;; transient hands its arguments back as "-f ", trailing space
+        ;; and all, which gis would reject as an argv entry.
+        (flags (seq-remove #'string-empty-p
+                           (mapcar #'string-trim (flatten-list args)))))
+    (when (and (member "-f" flags)
+               (not (yes-or-no-p (format "Force-push %s in all modules? " branch-name))))
+      (user-error "Aborted"))
     (gis--call-gis-function
-     (append (list "push" branch-name "--no-interactive")
-             ;; transient hands its arguments back as "-f ", trailing space
-             ;; and all, which gis would reject as an argv entry.
-             (seq-remove #'string-empty-p
-                         (mapcar #'string-trim (flatten-list args))))
+     (append (list "push" branch-name "--no-interactive") flags)
      "pushing")))
 
 ;;;###autoload
@@ -73,8 +77,7 @@ the module at point."
 
 ;;;###autoload
 (defun gis/yank-branch-name ()
-  "Copy the branch of the module of the row at point.
-The status document already carries it, so this no longer has to ask git."
+  "Copy the branch of the module of the row at point."
   (interactive)
   (let* ((object (or (vtable-current-object) (user-error "No module at point")))
          (branch (plist-get (plist-get object :branch) :name)))
@@ -93,7 +96,7 @@ The status document already carries it, so this no longer has to ask git."
 (defun gis/prune-local-merged-branch()
   "Delete, in every module, local branches already merged into the chosen base branch."
   (interactive)
-  (let ((branch-name (gis--read-branch "Base branch: ")))
+  (let ((branch-name (gis--read-branch "Delete local branches merged into (all modules): ")))
     (gis--call-gis-function (list "prune" branch-name) "pruning")))
 
 ;;;###autoload
@@ -121,11 +124,10 @@ The status document already carries it, so this no longer has to ask git."
          ;; Synchronous: the completion prompt below needs the candidates.
          ;; `process-lines' keeps it off the shell and turns a gis failure
          ;; into an error rather than a list of stderr lines.
-         (raw-candidates (process-lines gis-program "files"))
+         (raw-candidates (or (process-lines gis-program "files")
+                             (user-error "No modified files")))
          ;; `gis files' prints module-relative paths, so this is the root
-         ;; they are relative to.  Was "", which resolved to the same thing
-         ;; only by way of `file-relative-name' falling back on
-         ;; `default-directory'.
+         ;; they are relative to.
          (candidates (m-get-file-names raw-candidates default-directory))
          (selected (consult--read candidates
                                   :lookup (lambda (selected &rest _) (cdr (assoc selected candidates)))
