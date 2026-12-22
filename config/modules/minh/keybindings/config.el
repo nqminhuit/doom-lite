@@ -47,7 +47,6 @@
                :i "C-p" nil))
  ;; magit-mode-map (from config.el root :after magit + modules/minh/gis/config.el)
  (:after magit :map magit-mode-map
-         "<RET>" #'magit-diff-visit-worktree-file
          :n "C-t" nil ;; dont need switching to text mode
          :n "q" #'kill-current-buffer
          :n "I" #'m/magit-copy-current-branch)
