@@ -33,7 +33,7 @@
     (pcase-let ((`(,mod ,user ,a2 ,_b2) (prt--bump-two-files)))
       (should-not (equal (pbt--slurp pbt--module-file) mod))
       (should (file-exists-p (doom-packages--rollback-file)))
-      (setq pbt-output nil)
+      (setq th-output nil)
       (should (prt--rollback t))
       (should (equal (pbt--slurp pbt--module-file) mod))
       (should (equal (pbt--slurp pbt--user-file) user))

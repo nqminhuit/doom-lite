@@ -8,30 +8,9 @@
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 (defconst pb-test-root th-root)
 
-(defvar doom-emacs-dir (file-name-as-directory pb-test-root))
-(defvar doom-core-dir (expand-file-name "lisp/" pb-test-root))
-(defvar doom-user-dir (file-name-as-directory (make-temp-file "pb-user" t)))
-(defvar doom-data-dir (file-name-as-directory (make-temp-file "pb-data" t)))
-(defvar doom-local-dir (file-name-as-directory (make-temp-file "pb-local" t)))
-(defvar doom-module-load-path nil)
-
-(add-hook 'kill-emacs-hook
-          (lambda ()
-            (delete-directory doom-user-dir t)
-            (delete-directory doom-data-dir t)
-            (delete-directory doom-local-dir t)))
-
-;; The CLI's output macros are not loaded here.
-(unless (fboundp 'print!)
-  (defmacro print! (&rest _) nil)
-  (defmacro print-group! (&rest body) (macroexp-progn body)))
-
-(th-load-core)
-(load (expand-file-name "lisp/lib/files.el" pb-test-root) nil t)
-(load (expand-file-name "lisp/lib/process.el" pb-test-root) nil t)
-(load (expand-file-name "lisp/doom-modules.el" pb-test-root) nil t)
-(load (expand-file-name "lisp/doom-packages.el" pb-test-root) nil t)
-(load (expand-file-name "lisp/doom-packages-bump.el" pb-test-root) nil t)
+(th-setup-doom-dirs "pb-test" 'user 'data 'local)
+(th-stub-cli-output)
+(th-load-packages "lisp/doom-packages-bump.el")
 (defun doom-version () "0")
 (load (expand-file-name "lisp/doom-profiles.el" pb-test-root) nil t)
 
@@ -823,19 +802,12 @@
 (defun pb-test--fresh-emacs (&rest forms)
   "Run the backend bootstrap, then FORMS, in a fresh `emacs --batch -Q'; return its stdout."
   (let ((form `(progn
-                 (setq doom-emacs-dir ,doom-emacs-dir
-                       doom-core-dir ,doom-core-dir
-                       doom-user-dir ,doom-user-dir
-                       doom-data-dir ,doom-data-dir
-                       doom-local-dir ,doom-local-dir
-                       doom-module-load-path nil)
-                 (defmacro print! (&rest _) nil)
-                 (defmacro print-group! (&rest body) (macroexp-progn body))
-                 ,@(mapcar (lambda (file) `(load ,(expand-file-name file pb-test-root) nil t))
-                           '("lisp/doom-lib.el" "lisp/lib/files.el" "lisp/lib/process.el"
-                             "lisp/doom-modules.el" "lisp/doom-packages.el"))
+                 (load ,(th-path "tests/test-helper.el") nil t)
+                 (th-setup-doom-dirs "pb-fresh" 'user 'data 'local)
+                 (th-stub-cli-output)
+                 (th-load-packages)
                  (defun doom-version () "0")
-                 (load ,(expand-file-name "lisp/doom-profiles.el" pb-test-root) nil t)
+                 (load ,(th-path "lisp/doom-profiles.el") nil t)
                  ,@forms)))
     (with-temp-buffer
       (should (eql 0 (call-process (expand-file-name invocation-name invocation-directory)

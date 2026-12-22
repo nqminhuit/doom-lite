@@ -9,25 +9,11 @@
 (load (expand-file-name "../test-helper.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 (defconst dsync-root th-root)
 
-(defvar doom-emacs-dir dsync-root)
-(defvar doom-core-dir (expand-file-name "lisp/" dsync-root))
-(defvar doom-user-dir (file-name-as-directory (make-temp-file "dsync-user" t)))
-(defvar doom-data-dir (file-name-as-directory (make-temp-file "dsync-data" t)))
-(defvar doom-local-dir (file-name-as-directory (make-temp-file "dsync-local" t)))
-(defvar doom-state-dir (file-name-as-directory (make-temp-file "dsync-state" t)))
-(defvar doom-module-load-path nil)
-
-(add-hook 'kill-emacs-hook
-          (lambda ()
-            (dolist (dir (list doom-user-dir doom-data-dir doom-local-dir doom-state-dir))
-              (delete-directory dir t))))
+(th-setup-doom-dirs "dsync" 'user 'data 'local 'state)
 
 (load (expand-file-name "lisp/doom.el" dsync-root) nil t)
-(th-load-core)
-(load (expand-file-name "lisp/doom-cli.el" dsync-root) nil t)
-(load (expand-file-name "lisp/doom-modules.el" dsync-root) nil t)
-(load (expand-file-name "lisp/doom-packages.el" dsync-root) nil t)
-(load (expand-file-name "lisp/doom-profiles.el" dsync-root) nil t)
+;; The real CLI macros come with doom-cli.el, so no output stubs here.
+(th-load-packages "lisp/doom-cli.el" "lisp/doom-profiles.el")
 (setq doom-profile (make-doom-profile :name "default" :active-p t))
 (cl-letf (((symbol-function 'run!) #'ignore))
   (load (expand-file-name "bin/doom-sync" dsync-root) nil t))
