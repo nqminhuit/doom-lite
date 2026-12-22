@@ -551,6 +551,8 @@ If RECURSIVE, includes breadcrumbs leading up to COMMANDSPEC."
              (not (equal docs "TODO")))
     (let ((re "^\\([A-Z0-9 _-]+\\):\n") sections)
       (with-temp-buffer
+        ;; Section headers are capitals only.
+        (setq case-fold-search nil)
         (save-excursion
           (insert "__DOOMDOCS__:\n")
           (insert docs))
