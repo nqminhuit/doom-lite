@@ -45,9 +45,7 @@ the module at point."
   (let ((branch (gis--read-branch "Branch to delete: " t)))
     (unless (yes-or-no-p (format "Delete branch %s in all modules? " branch))
       (user-error "Aborted"))
-    (gis--call-gis-shell (format "yes | %s rm %s" gis-program
-                                 (shell-quote-argument branch))
-                         "deleting branch")))
+    (gis--call-gis-function (list "rm" "-f" branch) "deleting branch")))
 
 ;;;###autoload
 (defun gis/push(&rest args)

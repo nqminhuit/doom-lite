@@ -309,23 +309,4 @@ Appends `--progress' for the marker column unless NO-PROGRESS."
                       label buffer)
     (message "gis %s..." label)))
 
-(defun gis--call-gis-shell (cmd label)
-  "Run the shell command CMD for the current project, reported as LABEL.
-`gis rm' has no flag to skip its prompt, so it still needs a `yes |'
-pipeline -- and with a shell in the way, no stderr to read progress from."
-  (let* ((root (gis--get-gis-marker))
-         (buffer (gis--command-buffer root))
-         (default-directory root))
-    (gis--command-start buffer label)
-    (let ((proc (start-process-shell-command "gis-command" nil cmd)))
-      (set-process-query-on-exit-flag proc nil)
-      (set-process-sentinel
-       proc
-       (lambda (proc _event)
-         (unless (process-live-p proc)
-           (gis--command-finished buffer label (process-exit-status proc) ""))))
-      (when buffer
-        (with-current-buffer buffer (setq gis--command-process proc))))
-    (message "gis %s..." label)))
-
 (provide 'gis-status)
