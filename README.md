@@ -136,7 +136,7 @@ Results: a failed run emails the user who last edited the cron line (GitHub's fa
 
 ## Tests
 
-- `tests/run.sh`: the unit tests, the guard tests of the smoke and canary scripts, and the byte-compile check of `lisp/` and `config/modules/minh/` (`tests/compile-check.sh`). It runs one check per core at a time; set `TEST_JOBS` to change that. CI runs it on every pull request and push to `master`, on Emacs 31.1, and then requires the Evil tests not to be skipped.
+- `tests/run.sh`: the unit tests, the guard tests of the smoke and canary scripts, and the byte-compile check of `lisp/` and `config/modules/minh/` (`tests/compile-check.sh`). It runs one check per core at a time; set `TEST_JOBS` to change that. CI runs it on every pull request and push to `master`, on Emacs 31.1, and then requires the Evil tests not to be skipped. On pull requests a separate job also runs a full `doom sync` from scratch; it does not start Emacs with the result, which the daily canary does.
 - `COVERAGE=1 tests/run.sh`: the same run under undercover.el, merging line coverage into `.coverage/resultset.json`; needs undercover, dash and shut-up cloned under `$UNDERCOVER_DEPS`. Then `tests/coverage-report.py` prints the table. CI shows it in the run summary of the `coverage` job (informational, not a merge gate).
 - `tests/smoke.sh`: starts a daemon on the socket `doom-smoke` and checks startup, keybindings, and Java/Go modes. Local only: CI does not run it. It needs a prior `EMACSDIR=$PWD/ DOOMDIR=$PWD/config/ bin/doom sync`.
 
