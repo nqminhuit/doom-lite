@@ -656,7 +656,6 @@
 
 (ert-deftest pbt-package-files-are-the-enabled-ones-in-load-order ()
   (let* ((root (file-name-as-directory (make-temp-file "pbt-mods" t)))
-         (doom-module-load-path (list root))
          (doom-modules nil)
          (files (cl-loop for name in '("late" "early" "off")
                          collect (format "%stools/%s/packages.el" root name))))
