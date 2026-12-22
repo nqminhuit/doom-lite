@@ -37,15 +37,17 @@ whose overlays vanish without a report."
 (defun prot-modeline--flymake-segment ()
   "Return the Flymake diagnostic counters as a mode line string."
   (pcase-let ((`(,errors ,warnings ,notes) (prot-modeline--flymake-count)))
-    ;; `concat' treats nil as the empty sequence, so absent counters just
-    ;; drop out -- matching the old " []" when nothing is reported.
     (concat " ["
-            (unless (zerop errors)
-              (propertize (number-to-string errors) 'face 'error))
-            (unless (zerop warnings)
-              (concat " " (propertize (number-to-string warnings) 'face 'warning)))
-            (unless (zerop notes)
-              (concat " " (propertize (number-to-string notes) 'face 'success)))
+            (mapconcat
+             #'identity
+             (delq nil
+                   (list (unless (zerop errors)
+                           (propertize (format "E%d" errors) 'face 'error))
+                         (unless (zerop warnings)
+                           (propertize (format "W%d" warnings) 'face 'warning))
+                         (unless (zerop notes)
+                           (propertize (format "N%d" notes) 'face 'success))))
+             " ")
             "]")))
 
 (defvar-local prot-modeline-flymake
