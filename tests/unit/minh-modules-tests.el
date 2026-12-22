@@ -13,6 +13,8 @@
 
 (load (expand-file-name "utils/autoload.el" minh-tests--modules) nil t)
 (load (expand-file-name "gis/autoload/transients.el" minh-tests--modules) nil t)
+;; No test may start the real gis; the ones that need a program bind `gis-program'.
+(setq gis-program "/nonexistent/gis")
 
 ;;; m-get-file-names
 
@@ -212,8 +214,8 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                ((symbol-function 'completing-read)
                 (lambda (&rest prompt-args) (setq ,completion-args prompt-args) "feat"))
                ((symbol-function 'yes-or-no-p) (lambda (_prompt) ,confirm))
-               ((symbol-function 'gis--call-gis-shell)
-                (lambda (&rest shell-args) (push shell-args ,calls))))
+               ((symbol-function 'gis--call-gis-function)
+                (lambda (&rest call-args) (push call-args ,calls))))
        ,@body)))
 
 (ert-deftest minh-gis/delete-branch-declined-does-nothing ()
@@ -226,11 +228,7 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
 (ert-deftest minh-gis/delete-branch-confirmed-runs-rm ()
   (minh-tests--with-delete-branch t calls _args
     (gis/delete-branch)
-    (should (= (length calls) 1))
-    (let ((call (car calls)))
-      (should (string-match-p " rm " (nth 0 call)))
-      (should (string-match-p "feat" (nth 0 call)))
-      (should (equal (nth 1 call) "deleting branch")))))
+    (should (equal calls '((("rm" "-f" "feat") "deleting branch"))))))
 
 (ert-deftest minh-gis/delete-branch-requires-match ()
   (minh-tests--with-delete-branch t _calls args
@@ -294,7 +292,6 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                    (push require-match required)
                    minh-tests--gis-branch))
                 ((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
-                ((symbol-function 'gis--call-gis-shell) #'ignore)
                 ((symbol-function 'gis--call-gis-function) #'ignore))
         (gis/delete-branch)
         (should (equal required '(t)))
@@ -328,7 +325,8 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
                 ((symbol-function 'gis--run-command)
                  (lambda (args _label _buffer) (push args sent)))
                 ((symbol-function 'gis--branches) (lambda () (list minh-tests--gis-branch)))
-                ((symbol-function 'completing-read) (lambda (&rest _) minh-tests--gis-branch)))
+                ((symbol-function 'completing-read) (lambda (&rest _) minh-tests--gis-branch))
+                ((symbol-function 'yes-or-no-p) (lambda (_prompt) t)))
         (gis/fetch)
         (gis/pull)
         (gis/remote-prune-origin)
@@ -852,20 +850,6 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
         (minh-tests--capture-messages _messages
           (signal-process proc 'kill)
           (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))))))
-
-(ert-deftest minh-gis/shell-command-success-reports-finished ()
-  (minh-tests--with-gis-command buffer
-    (should (equal (minh-tests--capture-messages messages
-                     (gis--call-gis-shell "true" "rm")
-                     (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
-                   '("gis rm..." "gis rm finished.")))))
-
-(ert-deftest minh-gis/shell-command-failure-reports-its-status ()
-  (minh-tests--with-gis-command buffer
-    (should (equal (minh-tests--capture-messages messages
-                     (gis--call-gis-shell "exit 3" "rm")
-                     (minh-tests--gis-wait (lambda () (minh-tests--gis-idle-p buffer))))
-                   '("gis rm..." "gis rm failed (status 3)")))))
 
 ;;; utils, auto-modes, pulsar, flymake and real-buffer config
 
