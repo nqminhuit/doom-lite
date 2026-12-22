@@ -383,8 +383,7 @@ The canary driver reads it."
     (print! (warn "Could not resolve %s, skipping: %s") repo msg)))
 
 (defun doom-packages--print-bump-plan (updates total)
-  "Check the files of UPDATES are clean, then list the UPDATES out of TOTAL repos."
-  (doom-packages--check-clean (doom-packages--bump-files updates))
+  "List the UPDATES out of TOTAL repos."
   (dolist (up updates)
     (print! (item "%s: %s -> %s (%s)")
             (doom-packages--package-names up)
@@ -419,6 +418,7 @@ Returns non-nil if it wrote pins. Does not sync."
     (if (null updates)
         (progn (print! (success "All pins are current"))
                nil)
+      (doom-packages--check-clean (doom-packages--bump-files updates))
       (doom-packages--print-bump-plan updates total)
       (when (or yes? (y-or-n-p (format! "  %s" "Commit these pins, then sync, smoke-test and push?")))
         (let ((originals nil))
@@ -461,6 +461,7 @@ Returns non-nil if it wrote pins. Does not sync."
           (doom-packages--maybe-write-canary-result nil total)
           (print! (success "All pins are current"))
           nil)
+      (doom-packages--check-clean (doom-packages--bump-files updates))
       (doom-packages--print-bump-plan updates total)
       (doom-packages--apply-bump updates)
       (doom-packages--maybe-write-canary-result updates total)
