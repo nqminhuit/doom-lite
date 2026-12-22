@@ -16,6 +16,7 @@
 (unless (fboundp 'doom-module-from-path)
   (defun doom-module-from-path (_path &optional _nocache) nil))
 (load (expand-file-name "lisp/lib/files.el" lft--root) nil t)
+(load (expand-file-name "lisp/lib/buffers.el" lft--root) nil t)
 
 (defconst lft--text "hello\nworld\n")
 
@@ -719,6 +720,69 @@
             (kill-buffer indirect))))
       (should-not (file-exists-p f)))))
 
+(defmacro lft--real-buffers (&rest body)
+  "Run BODY with real buffers and windows; kill any buffer BODY opened."
+  (declare (indent 0))
+  `(let ((bufs (buffer-list)))
+     (unwind-protect (save-window-excursion ,@body)
+       (dolist (b (buffer-list))
+         (unless (memq b bufs)
+           (when (buffer-live-p b)
+             (with-current-buffer b (set-buffer-modified-p nil))
+             (kill-buffer b)))))))
+
+(ert-deftest lft-delete-this-file-other-path-keeps-current-buffer ()
+  (lft--with-dir
+    (let ((work (lft--touch "work" "w")) (other (lft--touch "other" "o")))
+      (lft--real-buffers
+        (let ((wbuf (find-file-noselect work)))
+          (with-current-buffer wbuf
+            (goto-char (point-max))
+            (insert "unsaved")
+            (doom/delete-this-file other t))
+          (should-not (file-exists-p other))
+          (should (buffer-live-p wbuf))
+          (should (buffer-modified-p wbuf))
+          (should (equal (with-current-buffer wbuf (buffer-string)) "wunsaved")))))))
+
+(ert-deftest lft-delete-this-file-other-path-kills-its-buffer ()
+  (lft--with-dir
+    (let ((work (lft--touch "work" "w")) (other (lft--touch "other" "o")))
+      (lft--real-buffers
+        (let ((wbuf (find-file-noselect work))
+              (obuf (find-file-noselect other)))
+          (with-current-buffer wbuf
+            (doom/delete-this-file other t))
+          (should-not (buffer-live-p obuf))
+          (should (buffer-live-p wbuf)))))))
+
+(ert-deftest lft-delete-this-file-own-file-kills-its-buffer ()
+  (lft--with-dir
+    (let ((f (lft--touch "d" "x")))
+      (lft--real-buffers
+        (let ((buf (find-file-noselect f)))
+          (with-current-buffer buf
+            (doom/delete-this-file nil t))
+          (should-not (file-exists-p f))
+          (should-not (buffer-live-p buf)))))))
+
+(ert-deftest lft-delete-this-file-symlink-keeps-target-buffer ()
+  (lft--with-dir
+    (let* ((target (lft--touch "target" "t"))
+           (link (lft--p "link")))
+      (make-symbolic-link target link)
+      (lft--real-buffers
+        (let ((tbuf (find-file-noselect target)))
+          (with-current-buffer tbuf
+            (goto-char (point-max))
+            (insert "edit")
+            (doom/delete-this-file link t))
+          (should-not (file-exists-p link))
+          (should (file-exists-p target))
+          (should (buffer-live-p tbuf))
+          (should (buffer-modified-p tbuf))
+          (should (equal (with-current-buffer tbuf (buffer-string)) "tedit")))))))
+
 ;;; doom/copy-this-file / doom/move-this-file
 
 (defmacro lft--visiting-real (file &rest body)
@@ -745,6 +809,15 @@
       (lft--visiting-real src
         (doom/copy-this-file dst t))
       (should (equal (doom-file-read dst) "new")))))
+
+(ert-deftest lft-copy-this-file-into-directory-visits-copy ()
+  (lft--with-dir
+    (let ((src (lft--touch "src.txt" "data")))
+      (make-directory (lft--p "dest"))
+      (lft--visiting-real src
+        (doom/copy-this-file (lft--p "dest/"))
+        (should (equal (buffer-file-name (current-buffer)) (lft--p "dest/src.txt"))))
+      (should (equal (doom-file-read (lft--p "dest/src.txt")) "data")))))
 
 (ert-deftest lft-copy-this-file-requires-visited-existing-file ()
   (lft--with-dir
@@ -823,6 +896,70 @@
 (ert-deftest lft-sudo-this-file-without-file-is-user-error ()
   (with-temp-buffer
     (should-error (doom/sudo-this-file) :type 'user-error)))
+
+(defmacro lft--with-sudo-pair (file sudo text &rest body)
+  "Bind FILE to a real file holding TEXT and SUDO to a second name for it.
+SUDO goes through a symlinked directory, so it is a separate buffer from FILE.
+Inside BODY, `doom--sudo-file-path' returns the current value of SUDO."
+  (declare (indent 3))
+  `(lft--with-dir
+     (let* ((,file (lft--touch "real/f" ,text))
+            (,sudo (progn (make-symbolic-link (lft--p "real") (lft--p "linked"))
+                          (lft--p "linked/f"))))
+       (lft--real-buffers
+         (cl-letf (((symbol-function 'doom--sudo-file-path) (lambda (_) ,sudo)))
+           (let ((find-file-existing-other-name nil)
+                 (find-file-visit-truename nil))
+             ,@body))))))
+
+(ert-deftest lft-sudo-save-buffer-saves-whole-narrowed-buffer ()
+  (lft--with-sudo-pair file sudo "one\ntwo\nthree\n"
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (forward-line 1)
+      (narrow-to-region (point) (line-end-position))
+      (goto-char (point-max))
+      (insert "!")
+      (doom/sudo-save-buffer))
+    (should (equal (doom-file-read file) "one\ntwo!\nthree\n"))))
+
+(ert-deftest lft-sudo-save-buffer-error-keeps-origin-edit ()
+  (lft--with-sudo-pair file sudo "one\ntwo\n"
+    (let ((origin (find-file-noselect file)))
+      (with-current-buffer origin
+        (goto-char (point-max))
+        (insert "edit"))
+      (cl-letf (((symbol-function 'save-buffer) (lambda (&rest _) (error "Disk full"))))
+        (let ((err (should-error (with-current-buffer origin (doom/sudo-save-buffer)))))
+          (should (equal (cadr err) "Disk full"))))
+      (should-not (get-file-buffer sudo))
+      (should (equal (doom-file-read file) "one\ntwo\n"))
+      (with-current-buffer origin
+        (should (buffer-modified-p))
+        (should (equal (buffer-string) "one\ntwo\nedit"))))))
+
+(ert-deftest lft-sudo-save-buffer-declined-save-keeps-origin-edit ()
+  (lft--with-sudo-pair file sudo "one\ntwo\n"
+    (let ((origin (find-file-noselect file)))
+      (with-current-buffer origin
+        (goto-char (point-max))
+        (insert "edit"))
+      (cl-letf (((symbol-function 'save-buffer) #'ignore))
+        (with-current-buffer origin (doom/sudo-save-buffer)))
+      (should-not (get-file-buffer sudo))
+      (should (equal (doom-file-read file) "one\ntwo\n"))
+      (with-current-buffer origin
+        (should (buffer-modified-p))
+        (should (equal (buffer-string) "one\ntwo\nedit"))))))
+
+(ert-deftest lft-sudo-save-buffer-same-name-saves-edit ()
+  (lft--with-sudo-pair file sudo "one\ntwo\n"
+    (setq sudo file)
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-max))
+      (insert "edit")
+      (doom/sudo-save-buffer))
+    (should (equal (doom-file-read file) "one\ntwo\nedit"))))
 
 ;;; doom/remove-recent-file
 
