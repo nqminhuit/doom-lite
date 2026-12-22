@@ -37,15 +37,17 @@ whose overlays vanish without a report."
 (defun prot-modeline--flymake-segment ()
   "Return the Flymake diagnostic counters as a mode line string."
   (pcase-let ((`(,errors ,warnings ,notes) (prot-modeline--flymake-count)))
-    ;; `concat' treats nil as the empty sequence, so absent counters just
-    ;; drop out -- matching the old " []" when nothing is reported.
     (concat " ["
-            (unless (zerop errors)
-              (propertize (number-to-string errors) 'face 'error))
-            (unless (zerop warnings)
-              (concat " " (propertize (number-to-string warnings) 'face 'warning)))
-            (unless (zerop notes)
-              (concat " " (propertize (number-to-string notes) 'face 'success)))
+            (mapconcat
+             #'identity
+             (delq nil
+                   (list (unless (zerop errors)
+                           (propertize (format "E%d" errors) 'face 'error))
+                         (unless (zerop warnings)
+                           (propertize (format "W%d" warnings) 'face 'warning))
+                         (unless (zerop notes)
+                           (propertize (format "N%d" notes) 'face 'success))))
+             " ")
             "]")))
 
 (defvar-local prot-modeline-flymake
@@ -104,17 +106,23 @@ redisplay directly."
                         ;; Never stat a remote path from redisplay.
                         (or (file-remote-p default-directory 'host)
                             (m-truncate-my-project-path))
-                        'face 'dired-directory)))))))
+                        'face 'font-lock-function-name-face)))))))
 
+;; Depth 90 runs after `vc-refresh-state' on `find-file-hook', so the branch is
+;; already in VC's file cache and opening a file doesn't ask git twice.
 (dolist (hook '(find-file-hook after-save-hook after-revert-hook))
-  (add-hook hook #'prot-modeline--update-branch)
+  (add-hook hook #'prot-modeline--update-branch 90)
   (add-hook hook #'prot-modeline--update-project))
-(with-eval-after-load 'magit
-  ;; Also drops the project cache: `m-truncate-my-project-path' caches its
-  ;; `(buffer-name)' fallback when no marker was found, so a repo created
-  ;; after the buffer was opened would never show up otherwise.
-  (add-hook 'magit-post-refresh-hook #'prot-modeline--update-branch)
-  (add-hook 'magit-post-refresh-hook #'prot-modeline--update-project))
+
+(defun prot-modeline--vc-refresh (&rest _)
+  "Update the current buffer's cached branch and project segments."
+  (prot-modeline--update-branch)
+  ;; `m-truncate-my-project-path' caches its `(buffer-name)' fallback, so drop
+  ;; it too or a repo created after the buffer was opened never shows up.
+  (prot-modeline--update-project))
+
+;; Magit refreshes VC in each affected file buffer after e.g. a checkout.
+(advice-add 'vc-refresh-state :after #'prot-modeline--vc-refresh)
 
 ;;; default global configs
 (setq-default mode-line-format
@@ -123,20 +131,22 @@ redisplay directly."
                '(:eval
                  (let ((file (buffer-file-name)))
                    (concat
-                    (m--glyph "📁" "") (prot-modeline--project-root)
-                    (m--glyph "📄" ":") (propertize (if file
+                    (m-glyph "📁" "") (prot-modeline--project-root)
+                    (m-glyph "📄" ":") (propertize (if file
                                          (file-name-nondirectory file)
                                        (buffer-name))
                                      'face '(:weight bold))
                     " "
-                    (and file (buffer-modified-p) (m--glyph "✱" "* "))
-                    (and buffer-read-only (m--glyph "🔒" "RO "))
+                    (and file (buffer-modified-p) (m-glyph "✱" "* "))
+                    (and buffer-read-only (m-glyph "🔒" "RO "))
                     (and prot-modeline--branch
-                         (concat (m--glyph "🌿" "git:") prot-modeline--branch))
+                         (concat (m-glyph "🌿" "git:") prot-modeline--branch))
                     " ")))
                '(:eval (when defining-kbd-macro (propertize "<F4>" 'face 'highlight)))
                "%l:%c "
                '(:eval (when (mode-line-window-selected-p) "%p "))
                " "
                '(:eval (when (mode-line-window-selected-p) mode-name))
+               ;; In every window: a background command matters most unselected.
+               'mode-line-process
                prot-modeline-flymake))
