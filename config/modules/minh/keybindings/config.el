@@ -193,16 +193,6 @@ STATE, when non-nil, is the evil state keyword, repeated per key as `map!' reset
       "Make `C' upload to a visible S3 listing, else plain `dired-do-copy'."
       (evil-local-set-key 'normal "C" #'s3-manager-dired-do-copy))))
 
-;; ecim's buffers start with `*', which Doom's `doom-special-buffer-p'
-;; treats as "unreal", so `next-buffer'/`previous-buffer' skip them, same
-;; root cause as the gis fix above. `ecim-list-mode-hook' covers all four
-;; tabulated-list views (runs/jobs/workflows/artifacts) in one hook,
-;; since `provided-mode-derived-p' (which `doom-real-buffer-p' uses)
-;; respects mode inheritance; `ecim-log-mode' derives from
-;; `special-mode' directly, so it needs its own hook.
-(when (locate-library "ecim")
-  (add-hook! '(ecim-list-mode-hook ecim-log-mode-hook) #'m-mark-real-buffer-h))
-
 ;; Same root cause, for podel: its buffers ("*podel*") also start with
 ;; `*'.  `podel-list-mode-hook' alone covers every podel listing
 ;; (containers/images/ps/stats), since they all derive from it and
