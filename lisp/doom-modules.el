@@ -208,24 +208,6 @@ properties:
              return nil
              finally return t))
 
-  (defun doom-module--fold-flags (flags)
-    "Returns a collapsed list of FLAGS (a list of +/- prefixed symbols).
-
-FLAGS is read in sequence, cancelling out negated flags and removing
-duplicates."
-    (declare (pure t) (side-effect-free error-free))
-    (let (newflags)
-      (while flags
-        (let* ((flag (car flags))
-               (flagstr (symbol-name flag)))
-          (when-let* ((sym (intern-soft
-                            (concat (if (eq ?- (aref flagstr 0)) "+" "-")
-                                    (substring flagstr 1)))))
-            (setq newflags (delq sym newflags)))
-          (cl-pushnew flag newflags :test 'eq))
-        (setq flags (cdr flags)))
-      (nreverse newflags)))
-
   (defun doom-module-get (key &optional property)
     "Returns the plist for GROUP MODULE. Gets PROPERTY, specifically, if set."
     (declare (side-effect-free t))
@@ -248,11 +230,6 @@ duplicates."
     (when-let* ((val (doom-module-get (cons group module) (if flags :flags))))
       (or (null flags)
           (doom-module--has-flag-p flags val))))
-
-  (defun doom-module-exists-p (group module)
-    "Returns t if GROUP MODULE is present in any active source."
-    (declare (side-effect-free t))
-    (if (doom-module-get group module) t))
 
   (defun doom-module--depth< (keya keyb &optional initorder?)
     "Return t if module with KEY-A comes before another with KEY-B.
@@ -328,15 +305,6 @@ absolute path."
               (when (file-exists-p file)
                 (expand-file-name file))
             default-directory)))))
-
-  (defun doom-module-locate-paths (module-list file)
-    "Return all existing paths to FILE under each module in MODULE-LIST.
-
-MODULE-LIST is a list of cons cells (GROUP . NAME). See `doom-module-list' for
-an example."
-    (cl-loop for key in (or module-list (doom-module-list))
-             if (doom-module-locate-path key file)
-             collect it))
 
   (defvar doom-module--path-cache (make-hash-table :test 'equal))
   (defun doom-module-from-path (path &optional nocache?)
