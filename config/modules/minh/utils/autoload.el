@@ -216,14 +216,15 @@ It right-aligns the directory, to the width of the window current now."
 (defun m--project-file-candidates (root)
   "Run `fd' in ROOT and return the `m-get-file-names' alist.
 ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs without a shell."
-  (let* ((root (file-name-as-directory (expand-file-name root)))
-         (files (split-string
-                 (apply #'m--call "fd" (append (m--fd-args) (list "." root)))
-                 "\n" t)))
-    ;; alist: (("display" . "realpath") ...).  `assoc' on it is O(n) but runs
-    ;; once per invocation -- a hash table costs more to build (4.7ms at 20k
-    ;; candidates) than the single lookup it saves.
-    (m-get-file-names files root)))
+  (with-delayed-gc!
+    (let* ((root (file-name-as-directory (expand-file-name root)))
+           (files (split-string
+                   (apply #'m--call "fd" (append (m--fd-args) (list "." root)))
+                   "\n" t)))
+      ;; alist: (("display" . "realpath") ...).  `assoc' on it is O(n) but runs
+      ;; once per invocation -- a hash table costs more to build (4.7ms at 20k
+      ;; candidates) than the single lookup it saves.
+      (m-get-file-names files root))))
 
 ;;;###autoload
 (defun m/find-file ()
