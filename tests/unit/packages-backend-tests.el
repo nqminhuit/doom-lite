@@ -588,7 +588,8 @@
   (pb-test--with-env
     (setq doom-packages (list (pb-test--package 'foo) (pb-test--package 'bar)))
     (doom-packages-ensure)
-    (doom-package-set 'bar :pin (pb-test--commit "o/bar" (pb-test--lib 'bar nil "(defun bar-two () 2)\n")))
+    (setf (plist-get (cdr (assq 'bar doom-packages)) :pin)
+          (pb-test--commit "o/bar" (pb-test--lib 'bar nil "(defun bar-two () 2)\n")))
     (cl-letf (((symbol-function 'doom-packages--build-start) (lambda (&rest _) (signal 'quit nil))))
       (condition-case nil (doom-packages-ensure) (quit nil)))
     (should (pb-test--state-entry 'foo))
