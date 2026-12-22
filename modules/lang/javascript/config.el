@@ -39,7 +39,7 @@
 ;;; Extensions
 
 ;; Parse node stack traces in the compilation buffer
-(after! compilation
+(after! compile
   (add-to-list 'compilation-error-regexp-alist 'node)
   (add-to-list 'compilation-error-regexp-alist-alist
                '(node "^[[:blank:]]*at \\(.*(\\|\\)\\(.+?\\):\\([[:digit:]]+\\):\\([[:digit:]]+\\)"
