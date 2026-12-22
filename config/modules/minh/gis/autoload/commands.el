@@ -53,13 +53,16 @@ the module at point."
 ;;;###autoload
 (defun gis/push(&rest args)
   (interactive)
-  (let ((branch-name (gis--read-branch "Branch to push: " t)))
+  (let ((branch-name (gis--read-branch "Branch to push: " t))
+        ;; transient hands its arguments back as "-f ", trailing space
+        ;; and all, which gis would reject as an argv entry.
+        (flags (seq-remove #'string-empty-p
+                           (mapcar #'string-trim (flatten-list args)))))
+    (when (and (member "-f" flags)
+               (not (yes-or-no-p (format "Force-push %s in all modules? " branch-name))))
+      (user-error "Aborted"))
     (gis--call-gis-function
-     (append (list "push" branch-name "--no-interactive")
-             ;; transient hands its arguments back as "-f ", trailing space
-             ;; and all, which gis would reject as an argv entry.
-             (seq-remove #'string-empty-p
-                         (mapcar #'string-trim (flatten-list args))))
+     (append (list "push" branch-name "--no-interactive") flags)
      "pushing")))
 
 ;;;###autoload
