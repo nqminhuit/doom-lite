@@ -1,44 +1,6 @@
 ;;; lang/java/autoload/java.el -*- lexical-binding: t; -*-
 
-(require 'subr-x)
-
-;; Helpers used by the abbrev templates
-;;;###autoload
-(defun +java-current-package ()
-  "Converts the current file's path into a namespace.
-
-For example: ~/some/project/src/net/lissner/game/MyClass.java
-Is converted to: net.lissner.game
-
-It does this by ignoring everything before the nearest package root (see
-`+java-project-package-roots' to control what this function considers a package
-root)."
-  (cond ((doom-special-buffer-p (current-buffer))
-         "{PackageName}")
-        ((and (not (eq major-mode 'java-mode))
-              (not (eq major-mode 'java-ts-mode))
-              (user-error "Not in java-mode or java-ts-mode")))
-        ((when-let* ((project-root (doom-project-root)))
-           (let* ((project-root (file-truename project-root))
-                  (file-path
-                   (file-name-sans-extension
-                    (file-truename (or buffer-file-name
-                                       default-directory))))
-                  (src-root
-                   (cl-loop for root in +java-project-package-roots
-                            if (and (stringp root)
-                                    (locate-dominating-file file-path root))
-                            return (or (file-name-directory (file-relative-name file-path (expand-file-name root it))) "")
-                            if (and (integerp root)
-                                    (> root 0)
-                                    (let ((parts (nthcdr root (split-string (file-relative-name file-path project-root) "/"))))
-                                      (when parts
-                                        (or (file-name-directory (string-join parts "/")) ""))))
-                            return it)))
-             (when src-root
-               (string-remove-suffix "." (replace-regexp-in-string "/" "." src-root))))))
-        ((user-error "Can't deduce package name"))))
-
+;; Helper used by the abbrev templates
 ;;;###autoload
 (defun +java-current-class ()
   "Get the class name for the current file."
