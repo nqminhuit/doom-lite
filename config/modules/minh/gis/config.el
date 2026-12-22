@@ -10,7 +10,7 @@
 ;; A full-height panel at the left edge (`gis--beside-panel-a'); its own vslot
 ;; keeps other left popups out of its column.  `:quit nil' so ESC never closes it;
 ;; `:ttl nil' keeps the buffer and its fetch timer if it is closed anyway.
-(set-popup-rule! "^\\*gis: " :side 'left :vslot -100 :size 0.25 :select t :quit nil :ttl nil :modeline t)
+(set-popup-rule! "^\\*gis: " :side 'left :vslot -100 :size 0.22 :select t :quit nil :ttl nil :modeline t)
 
 ;; Defined here rather than in autoload.el, which Doom loads lazily: the
 ;; keybindings module fills this map in and is loaded right after this one.
