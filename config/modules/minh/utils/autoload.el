@@ -418,20 +418,25 @@ If an existing = result is present at the end of the region, automatically remov
   (require 'calc-ext)
   (require 'subr-x)
   (let* ((orig (buffer-substring-no-properties beg end))
+         ;; "NAME =" assigns when calc has no value for NAME (unlike a constant such as pi).
+         (skip (or (and (string-match "\\`\\s-*\\([A-Za-z_][A-Za-z0-9_]*\\)\\s-*=" orig)
+                        (let ((len (match-end 0))
+                              (name (match-string 1 orig)))
+                          (and (equal (calc-eval (format "evalv(%s)" name)) name) len)))
+                   0))
+         (rest (substring orig skip))
          ;; Find an existing "=" (optionally surrounded by space) and trim it away
-         (eq-pos (string-match "\\s-*=" orig))
-         (expr (if eq-pos
-                   (string-trim-right (substring orig 0 eq-pos))
-                 (string-trim orig))))
+         (eq-pos (string-match "\\s-*=" rest))
+         (expr (string-trim (if eq-pos (substring rest 0 eq-pos) rest))))
     ;; If there was an existing "= result" appended, remove it from buffer
-    (unless (and expr (not (string= expr "")))
+    (when (string-empty-p expr)
       (user-error "No expression to evaluate"))
     ;; Evaluate before touching the buffer; calc-eval returns (POS MSG) on error.
     (let ((result (calc-eval expr)))
       (when (consp result)
         (user-error "calc: %s" (cadr result)))
       (when eq-pos
-        (let ((del-start (+ beg eq-pos)))
+        (let ((del-start (+ beg skip eq-pos)))
           (delete-region del-start end)
           (setq end del-start)))
       (save-excursion
