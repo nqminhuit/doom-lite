@@ -80,7 +80,7 @@
   :desc "Find file from project root" "." #'m/find-file-in-project-root
   (:prefix ("k" . "personal")
            :desc "Find my temp files" "x" #'m/find-in-my-tmp
-           (:prefix "h"
+           (:prefix ("h" . "highlight")
                     :desc "Highlight symbol at point" "h" #'highlight-symbol-at-point
                     :desc "Unhighlight all" "u" #'(lambda() (interactive) (unhighlight-regexp t)))
            :desc "Calculator" "c" #'calc
