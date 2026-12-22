@@ -6,10 +6,6 @@
 ;;;###autodef (setq treesit-auto-install-grammar 'never)
 (setq treesit-auto-install-grammar 'ask)
 
-;;;###autodef (fset 'tree-sitter! #'ignore)
-(defun tree-sitter! ()
-  (message "Old tree-sitter.el support is deprecated!"))
-
 ;;;###autodef (fset 'set-tree-sitter! #'ignore)
 (defun set-tree-sitter! (modes ts-mode &optional recipes)
   "Remap major MODES to TS-MODE.
