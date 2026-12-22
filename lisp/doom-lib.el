@@ -308,9 +308,8 @@ TRIGGER-HOOK is a list of quoted hooks and/or sharp-quoted functions."
 
 (defsubst doom--profile (profile)
   (if-let* ((p (if (eq profile t) doom-profile profile)))
-      ;; NOTE: Can't use `doom-profile-key' this early during startup. No
-      ;;   guarantee the `doom-profile' struct+API will be available yet in
-      ;;   interactive sessions.
+      ;; NOTE: Convert by hand; the `doom-profile' API may not be loaded this
+      ;;   early in interactive sessions.
       (if (cl-struct-p p)
           (cons (doom-profile-name p) (doom-profile-ref p))
         p)

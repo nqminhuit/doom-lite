@@ -59,44 +59,7 @@ These functions are executed in the context of the
     )
 
   (pcase-defmacro doom-profile (&rest fields)
-    `(doom-struct doom-profile ,@fields))
-
-  (defun doom-profile-key (profile &optional default?)
-    "Normalize PROFILE into a (NAME . REF) doom-profile key.
-
-PROFILE can be a `doom-profile' struct, a profile id string (in the NAME@REF
-format), a (NAME . REF) cons cell, or `t' to return the fallback key:
-(\"_default\" .  0).
-
-NAME is the string name of the profile and REF can either be a string (arbitrary
-label) or an integer (generation number).
-
-Throws `wrong-type-argument' if PROFILE is nil and DEFAULT? is omitted.
-
-If DEFAULT? is non-nil, an unspecified NAME and/or REF field will be filled in
-with the corresponding one from the fallback key."
-    (declare (pure t) (side-effect-free t))
-    (let ((default-name (if default? (car doom--profile-default)))
-          (default-ref  (if default? (cdr doom--profile-default))))
-      (cond ((or (eq profile t)
-                 (and (null profile) default?))
-             (cons default-name default-ref))
-            ((stringp profile)
-             (save-match-data
-               (let (case-fold-search)
-                 (if (string-match "^\\([^@]+\\)?\\(?:@\\(.+\\)\\)?$" profile)
-                     (cons (match-string 1 profile)
-                           (or (match-string 2 profile) default-ref))
-                   (cons profile default-name)))))
-            ((doom-profile-p profile)
-             (cons (or (doom-profile-name profile) default-name)
-                   (or (doom-profile-ref profile)  default-ref)))
-            ((and (consp profile) (nlistp (cdr profile)))
-             (cons (or (car profile) default-name)
-                   (or (cdr profile) default-ref)))
-            ((signal 'wrong-type-argument
-                     (list "Expected PROFILE to be a string, cons cell, or `doom-profile'"
-                           (type-of profile) profile)))))))
+    `(doom-struct doom-profile ,@fields)))
 
 ;;; ** Profile Generators
 
