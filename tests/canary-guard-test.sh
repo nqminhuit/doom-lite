@@ -197,7 +197,7 @@ check "marked dirty worktree accepted" 0 "no updates" DOOM_CANARY_DIR="$wt_clean
 
 flock "$state/lock" sleep 5 &
 holder=$!
-sleep 0.5
+for _ in $(seq 100); do flock -n "$state/lock" true || break; sleep 0.1; done
 check "overlapping run refused" 2 "holds" STUB_DOOM=ok
 kill "$holder" 2>/dev/null
 wait "$holder" 2>/dev/null
