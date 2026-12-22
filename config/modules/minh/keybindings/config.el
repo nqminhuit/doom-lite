@@ -63,11 +63,7 @@
          :map (markdown-ts-mode-map markdown-ts-view-mode-map)
          :localleader
          :desc "Toggle rendered view"
-         "v" (cmd!
-              (if (derived-mode-p 'markdown-ts-view-mode)
-                  ;; The view mode's `buffer-read-only' survives the mode switch.
-                  (progn (markdown-ts-mode) (read-only-mode -1))
-                (markdown-ts-view-mode))))
+         "v" #'m/toggle-markdown-view)
  (:after sh-script :map sh-base-mode-map
          :n "<tab>" #'(lambda() (interactive) (outline-minor-mode 1) (outline-cycle))
          :n "g'mh" #'consult-outline

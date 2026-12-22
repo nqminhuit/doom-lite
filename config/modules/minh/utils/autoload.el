@@ -310,6 +310,25 @@ If N is negative, insert N lines above."
 Meant for mode hooks, so `next-buffer'/`previous-buffer' do not skip it."
   (setq-local doom-real-buffer-p t))
 
+(declare-function markdown-ts-mode "markdown-ts-mode")
+(declare-function markdown-ts-view-mode "markdown-ts-mode")
+
+(defvar-local m--markdown-was-read-only nil
+  "Whether the buffer was read-only before `m/toggle-markdown-view' rendered it.")
+
+;;;###autoload
+(defun m/toggle-markdown-view ()
+  "Toggle the rendered markdown view, restoring the buffer's read-only state on leaving."
+  (interactive)
+  ;; `buffer-read-only' survives a mode switch, buffer locals do not.
+  (if (derived-mode-p 'markdown-ts-view-mode)
+      (let ((read-only m--markdown-was-read-only))
+        (markdown-ts-mode)
+        (read-only-mode (if read-only 1 -1)))
+    (let ((read-only buffer-read-only))
+      (markdown-ts-view-mode)
+      (setq m--markdown-was-read-only read-only))))
+
 ;;;###autoload
 (defun m/run-sh-paragraph ()
   "Run the current shell block defined by `###` headers via `compile`.
