@@ -4,12 +4,17 @@
 (require 'cl-lib)
 (require 'treesit)
 
-(defconst ig-languages '(java go gomod gowork json yaml markdown markdown-inline)
-  "Grammars the smoke test and enabled modules load on startup.")
-
-(defconst ig-config
-  (expand-file-name "../modules/tools/tree-sitter/config.el"
+(defconst ig-module-dir
+  (expand-file-name "../modules/tools/tree-sitter/"
                     (file-name-directory (or load-file-name buffer-file-name))))
+
+(defconst ig-config (expand-file-name "config.el" ig-module-dir))
+
+(load (expand-file-name "autoload/tree-sitter.el" ig-module-dir) nil t)
+
+(defconst ig-languages
+  (delete-dups (apply #'append (mapcar #'cdr +tree-sitter-module-grammars)))
+  "Every grammar the enabled modules load on startup, from the module's own table.")
 
 (defun ig-recipes ()
   "The `treesit-language-source-alist' entries from the module's recipe table."
