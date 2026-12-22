@@ -124,6 +124,17 @@ redisplay directly."
 ;; Magit refreshes VC in each affected file buffer after e.g. a checkout.
 (advice-add 'vc-refresh-state :after #'prot-modeline--vc-refresh)
 
+;;; clock
+
+(defvar display-time-format)
+(defvar display-time-default-load-average)
+(defvar display-time-mail-file)
+(setq display-time-format "%H:%M"
+      display-time-default-load-average nil
+      display-time-mail-file 'none)
+;; Loading time.el takes ~10ms, so keep it out of startup.
+(add-hook 'doom-first-input-hook #'display-time-mode)
+
 ;;; default global configs
 (setq-default mode-line-format
               (list
@@ -149,4 +160,7 @@ redisplay directly."
                '(:eval (when (mode-line-window-selected-p) mode-name))
                ;; In every window: a background command matters most unselected.
                'mode-line-process
-               prot-modeline-flymake))
+               prot-modeline-flymake
+               '(:eval (when (and (mode-line-window-selected-p)
+                                  (bound-and-true-p display-time-mode))
+                         (concat " " display-time-string)))))
