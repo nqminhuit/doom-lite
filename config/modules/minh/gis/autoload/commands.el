@@ -125,7 +125,8 @@ The status document already carries it, so this no longer has to ask git."
          ;; Synchronous: the completion prompt below needs the candidates.
          ;; `process-lines' keeps it off the shell and turns a gis failure
          ;; into an error rather than a list of stderr lines.
-         (raw-candidates (process-lines gis-program "files"))
+         (raw-candidates (or (process-lines gis-program "files")
+                             (user-error "No modified files")))
          ;; `gis files' prints module-relative paths, so this is the root
          ;; they are relative to.  Was "", which resolved to the same thing
          ;; only by way of `file-relative-name' falling back on
