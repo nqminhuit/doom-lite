@@ -101,6 +101,14 @@ run_check "$dir"
 check "config undefined function exits 1" [ "$RC" -eq 1 ]
 check "config undefined function is reported" grep -qE "^$UTILS:[0-9]+: \[function not known to be defined\].*m--no-such-fn-xyz" <<<"$OUT"
 
+# d3. undefined repo function with a prefix that the repo list must cover
+dir=$(new_copy config-containerfile-fn)
+copies+=("$dir")
+append_line "$dir/$UTILS" '(defun containerfile--cc-probe () (containerfile-nope))'
+run_check "$dir"
+check "config containerfile function exits 1" [ "$RC" -eq 1 ]
+check "config containerfile function is reported" grep -qE "^$UTILS:[0-9]+: \[function not known to be defined\].*containerfile-nope" <<<"$OUT"
+
 # e. allow-list entry that matches nothing
 dir=$(new_copy unused-entry)
 copies+=("$dir")
