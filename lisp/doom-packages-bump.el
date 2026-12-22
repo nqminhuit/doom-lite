@@ -742,7 +742,7 @@ Does nothing if HEAD did not move, so an earlier record stays."
   (let ((dir (plist-get c :dir))
         (sha (plist-get c :sha)))
     (cond ((doom-packages--pushed-p dir sha (plist-get c :pushed)) 'revert-pushed)
-          ((equal (doom-packages--head dir) sha) 'drop)
+          ((equal (doom-packages--checkout-head dir) sha) 'drop)
           (t 'revert-local))))
 
 (defun doom-packages--bump-apply (record)
