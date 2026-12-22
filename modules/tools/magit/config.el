@@ -28,7 +28,8 @@ t
 local
   Same as `t', except remote (TRAMP) buffers are ignored.
 nil
-  Don't do any auto-reverting at all.
+  Don't do any auto-reverting at all. This also stops the git gutter from
+  updating after magit commands such as staging.
 FUNCTION
   If given a function, it will be passed a buffer associated with the current
   Magit session and must return non-nil to signal this is buffer is safe to
