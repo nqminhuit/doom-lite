@@ -63,9 +63,9 @@ performance, it is best to run Doom out of ~/.config/emacs or ~/.emacs.d."
              (while frame
                (when in-program-stack
                  (push (cdr frame) frame-list))
-               ;; (when (eq (elt frame 1) 'doom-run-repl)
+               ;; (when (eq (elt frame 1) 'doom-emacs-repl)
                ;;   (setq in-program-stack t))
-               (when (eq (elt frame 1) 'doom-run-repl)
+               (when (eq (elt frame 1) 'doom-emacs-repl)
                  (setq in-program-stack nil))
                (setq n (1+ n)
                      frame (backtrace-frame n)))

@@ -340,8 +340,7 @@ an example."
 
   (defvar doom-module--path-cache (make-hash-table :test 'equal))
   (defun doom-module-from-path (path &optional nocache?)
-    "Returns a cons cell (GROUP . NAME) derived from PATH (a file path).
-If ENABLED-ONLY?, return nil if the containing module isn't enabled."
+    "Returns a cons cell (GROUP . NAME) derived from PATH (a file path)."
     (let* ((file-name-handler-alist nil)
            (path (if (file-name-absolute-p path) path (expand-file-name path)))
            (dir (or (doom-config-locate 'module path t) ; look for .doommodule
