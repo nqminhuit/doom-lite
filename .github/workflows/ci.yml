@@ -60,6 +60,30 @@ jobs:
           emacs --batch -Q -l tests/unit/keybinds-tests.el -l tests/unit/comment-tests.el \
                 --eval '(let ((s (ert-run-tests-batch t))) (kill-emacs (if (and (zerop (ert-stats-completed-unexpected s)) (zerop (ert-stats-skipped s)) (= (ert-stats-total s) (ert-stats-completed-expected s))) 0 1)))'
 
+  sync:
+    name: Doom sync
+    runs-on: ubuntu-latest
+    # Not on master pushes: the daily canary syncs master.
+    if: github.event_name != 'push'
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master as of 2026-12-10
+        with:
+          version: ${{ env.EMACS_VERSION }}
+
+      - name: Sync from scratch
+        # No package cache: cloning and building everything is quick, and it is what a new install does.
+        env:
+          EMACSDIR: ${{ github.workspace }}/
+          DOOMDIR: ${{ github.workspace }}/config/
+        run: |
+          bin/doom -! sync
+          # A doomscript that never reaches its `run!' line does nothing and exits 0.
+          test -s ".local/etc/@/init.$EMACS_VERSION.el" || { echo "::error::doom sync wrote no profile"; exit 1; }
+
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
