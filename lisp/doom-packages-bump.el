@@ -423,7 +423,7 @@ Returns non-nil if it wrote pins. Does not sync."
                nil)
       (doom-packages--check-clean (doom-packages--bump-files updates))
       (doom-packages--print-bump-plan updates total)
-      (when (or yes? (y-or-n-p (format! "  %s" "Commit these pins, then sync, smoke-test and push?")))
+      (when (or yes? (y-or-n-p (format! "  %s" "Commit these pins, then sync and push?")))
         (let ((originals nil))
           (dolist (file (doom-packages--bump-files updates))
             (push (cons file (doom-packages--file-bytes file)) originals))
@@ -437,7 +437,7 @@ Returns non-nil if it wrote pins. Does not sync."
            'bump
            :repos (doom-packages--record-repos updates)
            :commits commits))
-          (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
+          (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing...")
                   (length updates) (doom-packages--describe-commits commits)))
         t))))
 

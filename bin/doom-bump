@@ -17,10 +17,10 @@ With SKIP-SMOKE, omit the smoke test. Any failure prints a note and exits 1."
                       (shell-quote-argument (directory-file-name doom-user-dir))
                       (shell-quote-argument smoke)))
             (shell-quote-argument
-             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it, or run 'doom rollback'."))))
+             "doom bump: sync, smoke or push failed; the bump commit is local and NOT pushed. Fix it and run 'doom bump --push-pending', or run 'doom rollback'."))))
 
 (defcli! bump
-    ((push-pending? ("--push-pending") "Only push the last bump's commit (used internally once smoke passes)")
+    ((push-pending? ("--push-pending") "Only push the last bump's commit, e.g. after fixing a failed sync, smoke test or push")
      (no-smoke?     ("--no-smoke") "Skip the smoke test; push right after 'doom sync'")
      (canary?       ("--canary") "Canary run: rewrite in-tree pins in the working tree (no commit, no sync or tests); meant for a scratch worktree")
      &args packages)
