@@ -416,7 +416,10 @@ Returns non-nil if it wrote pins. Does not sync."
   (pcase-let ((`(,updates ,total ,failed) (doom-packages--bump-plan names)))
     (doom-packages--report-unresolved failed)
     (if (null updates)
-        (progn (print! (success "All pins are current"))
+        (progn (when failed
+                 (user-error "%d of %d repos could not be checked%s" (length failed) total
+                             (if (< (length failed) total) "; the rest are current" "")))
+               (print! (success "All pins are current"))
                nil)
       (doom-packages--check-clean (doom-packages--bump-files updates))
       (doom-packages--print-bump-plan updates total)
