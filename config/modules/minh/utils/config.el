@@ -7,7 +7,7 @@
 ;; some *other* autoloaded function in that file happened to run.
 
 (with-eval-after-load 'evil
-  ;; Bound to `c' in normal and visual state from the root config.el, so
+  ;; Bound to `c' in normal and visual state from keybindings/config.el, so
   ;; this cannot be lazy: it has to exist as soon as evil does.
   (evil-define-operator evil-change-without-register
     (beg end type yank-handler delete-func)
@@ -30,3 +30,7 @@ of the block."
       args))
 
   (advice-add #'evil-write :filter-args #'m/evil-write-prevent-quote))
+
+;; podel's buffers start with `*', which Doom treats as unreal; every listing mode derives from this one.
+(defvar doom-real-buffer-modes)
+(add-to-list 'doom-real-buffer-modes 'podel-list-mode)

@@ -882,8 +882,7 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
     (should-not hits)))
 
 (ert-deftest minh-utils/renamed-helpers-are-defined ()
-  (dolist (fn '(m-get-file-names m-truncate-my-project-path m-open-lines m-drag-line
-                m-mark-real-buffer-h))
+  (dolist (fn '(m-get-file-names m-truncate-my-project-path m-open-lines m-drag-line))
     (should (fboundp fn))))
 
 (defun minh-tests--auto-mode (file)
@@ -962,17 +961,5 @@ Return how many times the config resolved pulse function aliases."
 
 (ert-deftest minh-eglot/root-config-no-longer-touches-flymake ()
   (should-not (string-match-p "flymake" (minh-tests--config-text "config.el"))))
-
-(ert-deftest minh-real-buffer/helper-marks-only-the-current-buffer ()
-  (with-temp-buffer
-    (m-mark-real-buffer-h)
-    (should (buffer-local-value 'doom-real-buffer-p (current-buffer)))
-    (should-not (default-value 'doom-real-buffer-p))))
-
-(ert-deftest minh-real-buffer/mode-hooks-use-the-helper ()
-  (dolist (rel '("modules/minh/gis/config.el" "modules/minh/keybindings/config.el"))
-    (let ((text (minh-tests--config-text rel)))
-      (should (string-match-p "#'m-mark-real-buffer-h" text))
-      (should-not (string-match-p "setq-local[ \t\n]+doom-real-buffer-p" text)))))
 
 ;;; minh-modules-tests.el ends here

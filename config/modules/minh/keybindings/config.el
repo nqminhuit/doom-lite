@@ -47,7 +47,6 @@
                :i "C-p" nil))
  ;; magit-mode-map (from config.el root :after magit + modules/minh/gis/config.el)
  (:after magit :map magit-mode-map
-         "<RET>" #'magit-diff-visit-worktree-file
          :n "C-t" nil ;; dont need switching to text mode
          :n "q" #'kill-current-buffer
          :n "I" #'m/magit-copy-current-branch)
@@ -64,13 +63,9 @@
          :map (markdown-ts-mode-map markdown-ts-view-mode-map)
          :localleader
          :desc "Toggle rendered view"
-         "v" (cmd!
-              (if (derived-mode-p 'markdown-ts-view-mode)
-                  ;; The view mode's `buffer-read-only' survives the mode switch.
-                  (progn (markdown-ts-mode) (read-only-mode -1))
-                (markdown-ts-view-mode))))
+         "v" #'m/toggle-markdown-view)
  (:after sh-script :map sh-base-mode-map
-         "<tab>" #'(lambda() (interactive) (outline-minor-mode 1) (outline-cycle))
+         :n "<tab>" #'(lambda() (interactive) (outline-minor-mode 1) (outline-cycle))
          :n "g'mh" #'consult-outline
          :n "<RET>" #'m/run-sh-paragraph)
  (:after ecoin
@@ -79,13 +74,13 @@
                "<backtab>" #'ecoin-accept))
 
  ;; -----------------------------------------------------------------
- ;; leader (from config.el root + modules/minh/podel + modules/minh/gis)
+ ;; leader (from config.el root + modules/minh/gis)
  ;; -----------------------------------------------------------------
  (:leader
   :desc "Find file from project root" "." #'m/find-file-in-project-root
   (:prefix ("k" . "personal")
            :desc "Find my temp files" "x" #'m/find-in-my-tmp
-           (:prefix "h"
+           (:prefix ("h" . "highlight")
                     :desc "Highlight symbol at point" "h" #'highlight-symbol-at-point
                     :desc "Unhighlight all" "u" #'(lambda() (interactive) (unhighlight-regexp t)))
            :desc "Calculator" "c" #'calc
@@ -98,8 +93,7 @@
   (:prefix "t"
            :desc "List project terminal" "t" #'ghostel-project-list-buffers
            :desc "List all terminals" "T" #'ghostel-list-buffers
-           ;; ecoin is on everywhere via `global-ecoin-mode' -- see the root
-           ;; config.el for why that is safe again.  This toggles one buffer.
+           ;; ecoin is on everywhere via `global-ecoin-mode'.  This toggles one buffer.
            :desc "Ecoin (this buffer)" "p" #'ecoin-mode)
   (:prefix "o"
            :desc "Open project dired" "o" #'project-dired)
@@ -171,10 +165,10 @@ STATE, when non-nil, is the evil state keyword, repeated per key as `map!' reset
 ;; carries no property at all.
 (m--gis-map! gis-status-mode-map :n nil)
 
-;; s3-manager is optional (commented out in packages.el).  Without this
-;; guard the dired hook below rebinds `C' to a void command in every dired
-;; buffer, and the `:map' form leaks a permanent deferred binding into
-;; `map!''s pending list.  `locate-library' answers
+;; s3-manager is declared in config/packages.el but may not be installed yet
+;; (before the first sync).  Without this guard the dired hook below rebinds
+;; `C' to a void command in every dired buffer, and the `:map' form leaks a
+;; permanent deferred binding into `map!''s pending list.  `locate-library' answers
 ;; "is it on the load-path" without loading it, so lazy loading is kept.
 (when (locate-library "s3-manager")
   (map!
@@ -197,21 +191,3 @@ STATE, when non-nil, is the evil state keyword, repeated per key as `map!' reset
     (defun m/s3-dired-copy-key-h ()
       "Make `C' upload to a visible S3 listing, else plain `dired-do-copy'."
       (evil-local-set-key 'normal "C" #'s3-manager-dired-do-copy))))
-
-;; ecim's buffers start with `*', which Doom's `doom-special-buffer-p'
-;; treats as "unreal", so `next-buffer'/`previous-buffer' skip them, same
-;; root cause as the gis fix above. `ecim-list-mode-hook' covers all four
-;; tabulated-list views (runs/jobs/workflows/artifacts) in one hook,
-;; since `provided-mode-derived-p' (which `doom-real-buffer-p' uses)
-;; respects mode inheritance; `ecim-log-mode' derives from
-;; `special-mode' directly, so it needs its own hook.
-(when (locate-library "ecim")
-  (add-hook! '(ecim-list-mode-hook ecim-log-mode-hook) #'m-mark-real-buffer-h))
-
-;; Same root cause, for podel: its buffers ("*podel*") also start with
-;; `*'.  `podel-list-mode-hook' alone covers every podel listing
-;; (containers/images/ps/stats), since they all derive from it and
-;; `provided-mode-derived-p' respects mode inheritance; unlike ecim,
-;; podel has no separate log major mode -- logs go through plain
-;; `async-shell-command', which Doom already treats as real.
-(add-hook! 'podel-list-mode-hook #'m-mark-real-buffer-h)

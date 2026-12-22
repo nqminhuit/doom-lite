@@ -104,7 +104,7 @@
   (with-temp-buffer
     (insert-file-contents (expand-file-name "modules/minh/utils/autoload.el" (tcd-config-dir)))
     (dolist (name '("m/uuid" "m-drag-line" "m-open-lines" "m-get-file-names"
-                    "m-truncate-my-project-path" "m-mark-real-buffer-h"))
+                    "m-truncate-my-project-path" "m/toggle-markdown-view"))
       (goto-char (point-min))
       (should (re-search-forward (format "^;;;###autoload\n(defun %s " (regexp-quote name)) nil t)))))
 

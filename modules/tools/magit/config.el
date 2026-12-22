@@ -40,7 +40,7 @@ FUNCTION
 ;;; Packages
 
 (use-package! magit
-  :commands magit-file-delete
+  :commands magit-file-delete magit-find-git-config-file
   :defer-incrementally (compat with-editor eieio transient git-commit)
   :init
   (setq magit-auto-revert-mode nil)  ; we do this ourselves further down
