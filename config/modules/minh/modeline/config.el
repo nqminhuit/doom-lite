@@ -104,7 +104,7 @@ redisplay directly."
                         ;; Never stat a remote path from redisplay.
                         (or (file-remote-p default-directory 'host)
                             (m-truncate-my-project-path))
-                        'face 'dired-directory)))))))
+                        'face 'font-lock-function-name-face)))))))
 
 ;; Depth 90 runs after `vc-refresh-state' on `find-file-hook', so the branch is
 ;; already in VC's file cache and opening a file doesn't ask git twice.
