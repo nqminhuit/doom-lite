@@ -10,7 +10,8 @@ set -uo pipefail
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 # shellcheck source=lib.sh
 source "$SRC/tests/lib.sh"
-DIR=${DOOM_CANARY_DIR:-$HOME/worktrees/doom-lite/doom-lite-canary}
+DEFAULT_DIR=$HOME/worktrees/doom-lite/doom-lite-canary
+DIR=${DOOM_CANARY_DIR:-$DEFAULT_DIR}
 CONFIG=${DOOM_LITE_CONFIG:-} # default: the worktree's own config/, so core and config come from the same ref
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/doom-lite-canary
 LIVE=$HOME/.config/doom-lite
@@ -48,6 +49,14 @@ else
   git -C "$SRC" fetch -q origin || refuse "git fetch failed in $SRC"
   git -C "$SRC" worktree add -q --detach "$dir" "$REF" || refuse "cannot create worktree $dir"
 fi
+# The canary's own worktree is always dirty (rewritten pins), so a marker in its git dir says it is ours; `git reset --hard` and `git clean` must never reach another checkout.
+gitdir=$(git -C "$dir" rev-parse --absolute-git-dir)
+if [[ ! -e $gitdir/doom-canary && $dir != "$(real "$DEFAULT_DIR")" ]]; then
+  if git -C "$dir" symbolic-ref -q HEAD >/dev/null || [[ -n $(git -C "$dir" status --porcelain) ]]; then
+    refuse "$dir is not a canary worktree (it is on a branch or has changes)"
+  fi
+fi
+touch "$gitdir/doom-canary"
 
 write_status() { echo "$1" >"$STATUS.tmp" && mv "$STATUS.tmp" "$STATUS"; }
 # finish STATUS_LINE EXIT_CODE MESSAGE

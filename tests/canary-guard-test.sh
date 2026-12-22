@@ -171,6 +171,30 @@ check "run after old logs" 0 "no updates" STUB_DOOM=none
 expect "log rotation keeps 30" test "$(find "$state" -name '*.log' | wc -l)" -eq 30
 expect "log rotation keeps today's, drops the oldest" test -e "$state/$today.log" -a ! -e "$state/2020-01-01.log"
 
+# Only a worktree the canary made, or a clean detached one, may be reset: anything else is refused untouched.
+wt_branch=$TMP/wt-branch
+git -C "$src" worktree add -q -b wt-branch "$wt_branch" master
+echo work >"$wt_branch/branch-file"
+git -C "$wt_branch" add branch-file
+git -C "$wt_branch" commit -q -m "branch work"
+branch_head=$(git -C "$wt_branch" rev-parse HEAD)
+check "unmarked branch worktree refused" 2 "is not a canary worktree" DOOM_CANARY_DIR="$wt_branch" STUB_DOOM=ok
+expect "refused branch worktree keeps its commit" test "$(git -C "$wt_branch" rev-parse HEAD)" = "$branch_head"
+expect "refused branch worktree keeps its files" test -f "$wt_branch/branch-file"
+
+wt_dirty=$TMP/wt-dirty
+git -C "$src" worktree add -q --detach "$wt_dirty" master
+echo edit >>"$wt_dirty/config/init.el"
+check "unmarked dirty detached worktree refused" 2 "is not a canary worktree" DOOM_CANARY_DIR="$wt_dirty" STUB_DOOM=ok
+expect "refused dirty worktree keeps the change" grep -qx edit "$wt_dirty/config/init.el"
+
+wt_clean=$TMP/wt-clean
+git -C "$src" worktree add -q --detach "$wt_clean" master
+check "unmarked clean detached worktree accepted" 0 "no updates" DOOM_CANARY_DIR="$wt_clean" STUB_DOOM=none
+expect "accepted clean worktree is marked" test -e "$(git -C "$wt_clean" rev-parse --absolute-git-dir)/doom-canary"
+echo edit >>"$wt_clean/config/init.el"
+check "marked dirty worktree accepted" 0 "no updates" DOOM_CANARY_DIR="$wt_clean" STUB_DOOM=none
+
 flock "$state/lock" sleep 5 &
 holder=$!
 sleep 0.5
