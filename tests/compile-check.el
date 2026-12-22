@@ -1,4 +1,4 @@
-;;; compile-check.el --- byte-compile core lisp/ and fail on real warnings -*- lexical-binding: t; no-byte-compile: t; -*-
+;;; compile-check.el --- byte-compile lisp/ and config/modules/minh/, fail on real warnings -*- lexical-binding: t; no-byte-compile: t; -*-
 
 ;; Run via tests/compile-check.sh. Loads every core file first (the way Doom
 ;; does at runtime, so macros and functions are known), then byte-compiles each

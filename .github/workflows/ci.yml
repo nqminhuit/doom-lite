@@ -13,7 +13,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# The one place CI names the Emacs version (job names can't read env); build dirs are build-<version>.
+# Build dirs are build-<version>. Also named in the job name below (it can't read env) and in canary.yml.
 env:
   EMACS_VERSION: '31.1'
 
@@ -49,12 +49,8 @@ jobs:
             fi
           done
 
-      - name: Byte-compile core
-        # Fails on undefined functions, free variables, obsolete calls and arity bugs in lisp/.
-        run: tests/compile-check.sh
-
       - name: Unit tests
-        # run.sh keeps going after a failure and reports all of them at the end.
+        # Includes the byte-compile check. run.sh keeps going after a failure and reports all of them at the end.
         run: tests/run.sh
 
       - name: Evil integration tests
