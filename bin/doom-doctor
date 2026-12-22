@@ -305,7 +305,7 @@ Exits with status 1 if any errors were found (warnings alone exit 0)."
                 (cl-callf append doom-doctor--errors doom-local-errors)
                 (cl-callf append doom-doctor--warnings doom-local-warnings))))))
     (error
-     (warn! "Attempt to load DOOM failed\n  %s\n"
+     (error! "Attempt to load DOOM failed\n  %s\n"
             (or (cdr-safe ex) (car ex)))
      (setq doom-modules nil)))
 
