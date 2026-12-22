@@ -78,7 +78,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.GRAMMARS_DIR }}
-          key: canary-grammars-${{ env.EMACS_VERSION }}-${{ hashFiles('modules/tools/tree-sitter/config.el', 'tests/install-grammars.el') }}
+          key: canary-grammars-${{ env.EMACS_VERSION }}-${{ hashFiles('modules/tools/tree-sitter/config.el', 'modules/tools/tree-sitter/autoload/tree-sitter.el', 'tests/install-grammars.el') }}
 
       - name: Install tree-sitter grammars
         # At the pins in modules/tools/tree-sitter/config.el; a no-op on a cache hit.
