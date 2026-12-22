@@ -74,7 +74,7 @@
                "<backtab>" #'ecoin-accept))
 
  ;; -----------------------------------------------------------------
- ;; leader (from config.el root + modules/minh/podel + modules/minh/gis)
+ ;; leader (from config.el root + modules/minh/gis)
  ;; -----------------------------------------------------------------
  (:leader
   :desc "Find file from project root" "." #'m/find-file-in-project-root
@@ -93,8 +93,7 @@
   (:prefix "t"
            :desc "List project terminal" "t" #'ghostel-project-list-buffers
            :desc "List all terminals" "T" #'ghostel-list-buffers
-           ;; ecoin is on everywhere via `global-ecoin-mode' -- see the root
-           ;; config.el for why that is safe again.  This toggles one buffer.
+           ;; ecoin is on everywhere via `global-ecoin-mode'.  This toggles one buffer.
            :desc "Ecoin (this buffer)" "p" #'ecoin-mode)
   (:prefix "o"
            :desc "Open project dired" "o" #'project-dired)
@@ -166,10 +165,10 @@ STATE, when non-nil, is the evil state keyword, repeated per key as `map!' reset
 ;; carries no property at all.
 (m--gis-map! gis-status-mode-map :n nil)
 
-;; s3-manager is optional (commented out in packages.el).  Without this
-;; guard the dired hook below rebinds `C' to a void command in every dired
-;; buffer, and the `:map' form leaks a permanent deferred binding into
-;; `map!''s pending list.  `locate-library' answers
+;; s3-manager is declared in config/packages.el but may not be installed yet
+;; (before the first sync).  Without this guard the dired hook below rebinds
+;; `C' to a void command in every dired buffer, and the `:map' form leaks a
+;; permanent deferred binding into `map!''s pending list.  `locate-library' answers
 ;; "is it on the load-path" without loading it, so lazy loading is kept.
 (when (locate-library "s3-manager")
   (map!

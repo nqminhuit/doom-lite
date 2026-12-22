@@ -7,7 +7,7 @@
 ;; some *other* autoloaded function in that file happened to run.
 
 (with-eval-after-load 'evil
-  ;; Bound to `c' in normal and visual state from the root config.el, so
+  ;; Bound to `c' in normal and visual state from keybindings/config.el, so
   ;; this cannot be lazy: it has to exist as soon as evil does.
   (evil-define-operator evil-change-without-register
     (beg end type yank-handler delete-func)
