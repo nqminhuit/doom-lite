@@ -875,6 +875,7 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
 (defvar doom-first-input-hook nil)
 (defvar doom-real-buffer-p nil)
 (defvar pulsar-pulse-functions nil)
+(defvar pulsar-resolve-pulse-function-aliases t)
 
 (defun minh-tests--config-text (rel)
   "The text of REL, relative to the config dir."
@@ -932,17 +933,30 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
   (should-not (string-match-p "pulsar-global-mode" (minh-tests--config-text "config.el"))))
 
 (defun minh-tests--load-pulsar-config ()
-  "Load the pulsar module config with `pulsar' provided, so its `with-eval-after-load' runs."
-  (let ((had (featurep 'pulsar)))
+  "Load the pulsar module config with `pulsar' provided, so its `with-eval-after-load' runs.
+Return how many times the config resolved pulse function aliases."
+  (let ((had (featurep 'pulsar))
+        ;; Hooks from earlier loads would otherwise run again on `provide'.
+        (after-load-alist nil)
+        (resolutions 0))
     (unless had (provide 'pulsar))
     (unwind-protect
-        (load (expand-file-name "modules/minh/pulsar/config.el" (tcd-config-dir)) nil t)
-      (unless had (setq features (delq 'pulsar features))))))
+        (cl-letf (((symbol-function 'pulsar-resolve-function-aliases)
+                   (lambda () (cl-incf resolutions))))
+          (load (expand-file-name "modules/minh/pulsar/config.el" (tcd-config-dir)) nil t))
+      (unless had (setq features (delq 'pulsar features))))
+    resolutions))
 
 (ert-deftest minh-pulsar/module-enables-global-mode-on-first-input ()
   (let ((doom-first-input-hook nil))
     (minh-tests--load-pulsar-config)
     (should (memq #'pulsar-global-mode doom-first-input-hook))))
+
+(ert-deftest minh-pulsar/config-skips-the-alias-scan-and-resolves-once ()
+  (let ((pulsar-resolve-pulse-function-aliases t)
+        (pulsar-pulse-functions nil))
+    (should (= (minh-tests--load-pulsar-config) 1))
+    (should-not pulsar-resolve-pulse-function-aliases)))
 
 (ert-deftest minh-pulsar/pulse-functions-keep-the-workspace-and-jump-commands ()
   (let ((pulsar-pulse-functions nil))

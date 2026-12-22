@@ -23,7 +23,10 @@ of the block."
   (defun m/evil-write-prevent-quote (args)
     "Prevent saving to new file name `\'' with `:w\''."
     (if (equal "'" (nth 3 args))
-        (remove "'" args)
+        ;; Keep every position: dropping the element would shift BANG into the file name.
+        (let ((copy (copy-sequence args)))
+          (setf (nth 3 copy) nil)
+          copy)
       args))
 
   (advice-add #'evil-write :filter-args #'m/evil-write-prevent-quote))
