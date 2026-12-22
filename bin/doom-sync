@@ -77,10 +77,10 @@ files have gone stale."
                  (print! (item "No envvar file to delete. Skipping..."))
                (delete-file env-file)
                (print! (success "Deleted envvar file"))))
-            ;; `compile' inside Emacs would snapshot Emacs' own environment.
+            ;; `doom/reload' (which compiles in comint) would snapshot Emacs' own environment.
             ((and (null env)
                   (file-exists-p env-file)
-                  (string-suffix-p ",compile" (or (getenv "INSIDE_EMACS") "")))
+                  (string-match-p ",\\(?:compile\\|comint\\)\\'" (or (getenv "INSIDE_EMACS") "")))
              (print! (item "Kept the envvar file; run 'doom sync --env' in a terminal to regenerate it")))
             ((or (file-exists-p env-file)
                  (eq env :yes))

@@ -173,14 +173,16 @@
   (with-temp-file (doom-env-file)
     (insert "(setq dsync-env t)\n")))
 
-(ert-deftest dsync-env-file-kept-when-compiling-inside-emacs ()
-  (dsync--with-fresh-state
-    (dsync--write-env)
-    (let ((before (dsync--file-string (doom-env-file))))
-      (with-environment-variables (("INSIDE_EMACS" "31.1,compile"))
-        (should (eq (dsync--run nil) t)))
-      (should-not (cl-find-if #'dsync--env-call-p dsync--calls))
-      (should (equal (dsync--file-string (doom-env-file)) before)))))
+(ert-deftest dsync-env-file-kept-when-run-by-emacs ()
+  ;; `doom/reload' compiles in comint mode, which reports itself as comint.
+  (dolist (inside '("31.1,comint" "31.1,compile"))
+    (dsync--with-fresh-state
+      (dsync--write-env)
+      (let ((before (dsync--file-string (doom-env-file))))
+        (with-environment-variables (("INSIDE_EMACS" inside))
+          (should (eq (dsync--run nil) t)))
+        (should-not (cl-find-if #'dsync--env-call-p dsync--calls))
+        (should (equal (dsync--file-string (doom-env-file)) before))))))
 
 (ert-deftest dsync-env-file-regenerated-when-not-inside-emacs ()
   (dsync--with-fresh-state
@@ -189,17 +191,17 @@
       (should (eq (dsync--run nil) t)))
     (should (member (list 'call (list 'env "--reload" (doom-env-file))) dsync--calls))))
 
-(ert-deftest dsync-env-file-regenerated-when-inside-comint ()
+(ert-deftest dsync-env-file-regenerated-in-a-terminal-inside-emacs ()
   (dsync--with-fresh-state
     (dsync--write-env)
-    (with-environment-variables (("INSIDE_EMACS" "31.1,comint"))
+    (with-environment-variables (("INSIDE_EMACS" "ghostel"))
       (should (eq (dsync--run nil) t)))
     (should (member (list 'call (list 'env "--reload" (doom-env-file))) dsync--calls))))
 
-(ert-deftest dsync-env-file-regenerated-by-env-flag-inside-compile ()
+(ert-deftest dsync-env-file-regenerated-by-env-flag-inside-emacs ()
   (dsync--with-fresh-state
     (dsync--write-env)
-    (with-environment-variables (("INSIDE_EMACS" "31.1,compile"))
+    (with-environment-variables (("INSIDE_EMACS" "31.1,comint"))
       (should (eq (dsync--run '((env . :yes))) t)))
     (should (member (list 'call (list 'env "--reload" (doom-env-file))) dsync--calls))))
 
