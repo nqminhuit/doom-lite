@@ -125,4 +125,24 @@
     (should (eq (get-text-property 0 'face (prot-modeline--project-root))
                 'font-lock-function-name-face))))
 
+;;; clock
+
+(defun minh-modeline-tests--clock ()
+  "Evaluate the clock construct, the last element of the default mode line."
+  (eval (cadr (car (last (default-value 'mode-line-format)))) t))
+
+(ert-deftest minh-modeline/clock-starts-on-first-input ()
+  (should (memq #'display-time-mode (bound-and-true-p doom-first-input-hook))))
+
+(ert-deftest minh-modeline/clock-shows-only-the-time-in-the-selected-window ()
+  (should-not (minh-modeline-tests--clock))
+  (let ((global-mode-string global-mode-string))
+    (unwind-protect
+        (progn
+          (display-time-mode 1)
+          (should (string-match-p "\\` [0-2][0-9]:[0-5][0-9] \\'" (minh-modeline-tests--clock)))
+          (cl-letf (((symbol-function 'mode-line-window-selected-p) #'ignore))
+            (should-not (minh-modeline-tests--clock))))
+      (display-time-mode -1))))
+
 ;;; minh-modeline-tests.el ends here
