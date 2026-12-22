@@ -998,16 +998,21 @@ failed to byte-compile."
   (let* ((plan (doom-packages--plan))
          (graph (mapcar (lambda (info) (cons (car info) (plist-get (cdr info) :deps))) plan))
          (state (doom-packages--read-state))
-         (new-state (seq-filter (lambda (entry) (assq (car entry) graph)) state))
          ;; Decided up front, in build order: a rebuilt dependency does not depend on how its build went.
          (todo (let (built)
                  (dolist (info plan)
                    (when (doom-packages--needs-build-p (car info) state info built force-p)
                      (push (car info) built)))
                  (nreverse built)))
+         ;; No entry until a build finishes, so an interrupted one is redone by the next sync.
+         (new-state (seq-filter (lambda (entry)
+                                  (and (assq (car entry) graph) (not (memq (car entry) todo))))
+                                state))
          (pending (copy-sequence todo))
          outcomes failed)
     (setq doom-packages--last-build-order nil)
+    (when todo
+      (doom-packages--write-state new-state))
     (unwind-protect
         (doom-packages--run-pool
          (seq-filter (lambda (info) (memq (car info) todo)) plan)
@@ -1035,7 +1040,6 @@ failed to byte-compile."
       (dolist (package (seq-filter (lambda (p) (assq p outcomes)) todo))
         (let ((result (cdr (assq package outcomes))))
           (push package doom-packages--last-build-order)
-          (setq new-state (assq-delete-all package new-state))
           (if (plist-get result :failed)
               (push package failed)
             (push (doom-packages--state-entry package) new-state))))
