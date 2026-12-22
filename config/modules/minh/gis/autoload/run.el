@@ -44,9 +44,11 @@ Nil disables the automatic fetch."
     (insert-file-contents file)
     (let (alist)
       (while (re-search-forward "^\\([^#=\n]+\\)=\\(.*\\)$" nil t)
-        (push (cons (string-trim (match-string 1))
-                    (split-string (match-string 2) "," t "[ \t]+"))
-              alist))
+        ;; Read both groups first: `string-trim' clobbers the match data.
+        (let ((key (match-string 1))
+              (value (match-string 2)))
+          (push (cons (string-trim key) (split-string value "," t "[ \t]+"))
+                alist)))
       alist)))
 
 (defun gis--config (key fallback)
