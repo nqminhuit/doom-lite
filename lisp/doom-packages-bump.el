@@ -23,7 +23,7 @@ SHA is nil, with ERROR set, if REF could not be resolved."
        (let ((sha (and (eq status 0)
                        (cl-loop for line in (split-string out "\n" t)
                                 for (id name) = (split-string line "\t")
-                                if (and (equal name ref) (string-match-p "\\`[0-9a-f]\\{40\\}\\'" id))
+                                if (and (equal name ref) (string-match-p doom-packages--sha-re id))
                                 return (downcase id)))))
          (cons key (cons sha (unless sha
                                (if (eq status 0)
@@ -32,21 +32,8 @@ SHA is nil, with ERROR set, if REF could not be resolved."
    (doom-packages--run-pool
     jobs
     (lambda (job finish)
-      (pcase-let* ((`(,_key ,remote ,ref) job)
-                   (buf (generate-new-buffer " *doom-ls-remote*")))
-        (doom-packages--with-git-env
-          (push (make-process
-                 :name "doom-ls-remote" :buffer buf :noquery t
-                 :connection-type 'pipe
-                 ;; A stalled connection must fail rather than hang bump forever.
-                 :command (list "git" "-c" "http.lowSpeedLimit=1" "-c" "http.lowSpeedTime=30"
-                                "ls-remote" remote ref)
-                 :sentinel (lambda (proc _event)
-                             (unless (process-live-p proc)
-                               (let ((out (with-current-buffer buf (buffer-string))))
-                                 (kill-buffer buf)
-                                 (funcall finish (cons (process-exit-status proc) out))))))
-                doom-packages--pool-procs)))))))
+      (pcase-let ((`(,_key ,remote ,ref) job))
+        (doom-packages--git-async default-directory (list "ls-remote" remote ref) finish))))))
 
 (defun doom-packages--package-files ()
   "The packages.el files `doom-package-list' reads, in load order."

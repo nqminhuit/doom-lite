@@ -240,7 +240,10 @@ PLIST has :remote, :pin and :packages."
        (("GIT_CONFIG" nil)
         ("GIT_CONFIG_NOSYSTEM" "1")
         ("GIT_CONFIG_GLOBAL" (or (getenv "DOOMGITCONFIG") "/dev/null"))
-        ("GIT_TERMINAL_PROMPT" "0"))
+        ("GIT_TERMINAL_PROMPT" "0")
+        ;; A stalled connection must fail rather than hang.
+        ("GIT_HTTP_LOW_SPEED_LIMIT" "1")
+        ("GIT_HTTP_LOW_SPEED_TIME" "30"))
      ,@body))
 
 (defun doom-packages--git (dir &rest args)
