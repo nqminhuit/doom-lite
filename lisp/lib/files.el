@@ -196,26 +196,6 @@ single file or nested compound statement of `and' and `or' statements."
              file))
     (file-attribute-size (file-attributes (file-truename file)))))
 
-;;;###autoload
-(defun doom-directory-size (dir)
-  "Returns the size of FILE (in DIR) in kilobytes."
-  (unless (file-directory-p dir)
-    (error "Directory %S does not exist" dir))
-  (if (executable-find "du")
-      (/ (string-to-number (cdr (doom-call-process "du" "-sb" dir)))
-         1024.0)
-    ;; REVIEW: This is slow and terribly inaccurate, but it's something
-    (dlet ((file-name-handler-alist dir)
-           (max-lisp-eval-depth 5000))
-      (let ((sum 0.0))
-        (dolist (attrs (directory-files-and-attributes dir nil nil t) sum)
-          (unless (member (car attrs) '("." ".."))
-            (cl-incf
-             sum (if (eq (nth 1 attrs) t) ; is directory
-                     (doom-directory-size (expand-file-name (car attrs) dir))
-                   (/ (nth 8 attrs) 1024.0)))))))))
-
-
 ;;
 ;;; * File read/write
 
