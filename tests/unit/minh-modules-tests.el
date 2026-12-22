@@ -631,13 +631,13 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
     (let ((diags (minh-tests--flymake-diags '(:error :error :warning :note :note :note))))
       (cl-letf (((symbol-function 'flymake-diagnostics) (lambda (&rest _) diags)))
         (should (equal (prot-modeline--flymake-count) '(2 1 3)))
-        (should (equal (substring-no-properties (prot-modeline--flymake-segment)) " [2 1 3]"))))))
+        (should (equal (substring-no-properties (prot-modeline--flymake-segment)) " [E2 W1 N3]"))))))
 
 (ert-deftest minh-modeline/flymake-invalidate-registered ()
   (should (advice-member-p #'prot-modeline--flymake-invalidate 'flymake--publish-diagnostics))
   (should (memq #'prot-modeline--flymake-invalidate flymake-mode-hook)))
 
-;;; m--glyph
+;;; m-glyph
 
 (defmacro minh-tests--with-glyph (displayable &rest body)
   "Run BODY with a fresh glyph cache and `char-displayable-p' returning DISPLAYABLE."
@@ -648,29 +648,29 @@ CALLS and COMPLETION-ARGS are bound to the recorded shell calls and `completing-
 
 (ert-deftest minh-glyph/emoji-when-displayable ()
   (minh-tests--with-glyph t
-    (should (equal (m--glyph "✱" "* ") "✱"))))
+    (should (equal (m-glyph "✱" "* ") "✱"))))
 
 (ert-deftest minh-glyph/fallback-when-not-displayable ()
   (minh-tests--with-glyph nil
-    (should (equal (m--glyph "✱" "* ") "* "))))
+    (should (equal (m-glyph "✱" "* ") "* "))))
 
 (ert-deftest minh-glyph/caches-per-terminal ()
   (let ((m--glyph-cache (make-hash-table :test #'equal))
         (calls 0))
     (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) (cl-incf calls) t)))
-      (m--glyph "✱" "* ")
-      (m--glyph "✱" "* ")
+      (m-glyph "✱" "* ")
+      (m-glyph "✱" "* ")
       (should (= calls 1))
       (cl-letf (((symbol-function 'terminal-coding-system) (lambda (&rest _) 'iso-latin-1)))
-        (m--glyph "✱" "* ")
+        (m-glyph "✱" "* ")
         (should (= calls 2))))))
 
 (ert-deftest minh-glyph/negative-result-is-cached ()
   (let ((m--glyph-cache (make-hash-table :test #'equal))
         (calls 0))
     (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) (cl-incf calls) nil)))
-      (should (equal (m--glyph "🔒" "RO ") "RO "))
-      (should (equal (m--glyph "🔒" "RO ") "RO "))
+      (should (equal (m-glyph "🔒" "RO ") "RO "))
+      (should (equal (m-glyph "🔒" "RO ") "RO "))
       (should (= calls 1)))))
 
 ;;; modeline glyphs

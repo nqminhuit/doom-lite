@@ -162,7 +162,7 @@
 (defconst st--vs16 (string #xFE0F))
 
 (ert-deftest dashboard/glyph-fallbacks ()
-  (unless (fboundp 'm--glyph)
+  (unless (fboundp 'm-glyph)
     (load (expand-file-name "modules/minh/utils/autoload.el" (tcd-config-dir)) nil t))
   (let ((m--glyph-cache (make-hash-table :test #'equal)))
     (cl-letf (((symbol-function 'char-displayable-p) (lambda (_char) nil)))
@@ -174,7 +174,7 @@
         (should (string-search "2026" text))))))
 
 (ert-deftest dashboard/glyph-emoji-without-utils ()
-  ;; Loaded alone, `m--glyph' is unbound and the emoji are kept.
+  ;; Loaded alone, `m-glyph' is unbound and the emoji are kept.
   (let* ((home (file-name-as-directory (make-temp-file "st-home" t)))
          (file (expand-file-name "modules/minh/dashboard/config.el" (tcd-config-dir)))
          (form (concat "(progn (load " (prin1-to-string file) " nil t)"
