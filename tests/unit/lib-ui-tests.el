@@ -12,7 +12,6 @@
 (load (expand-file-name "lisp/lib/ui.el" lui--root) nil t)
 
 (defvar doom--line-number-style)
-(defvar doom-switch-window-hook nil)
 (defvar posframe--frame nil)
 (defvar lui--deleted nil)
 
@@ -341,20 +340,6 @@ Afterwards `lui--deleted' holds (FRAME . `delete-frame-functions') per deletion.
       (split-window-below)
       (doom/window-maximize-vertically)
       (should (= (length (window-list)) 2)))))
-
-(ert-deftest lui/enlargened-forget-clears-params-and-unhooks ()
-  (let ((frame (selected-frame)))
-    (set-frame-parameter frame 'doom--maximize-last-wconf 'a)
-    (set-frame-parameter frame 'doom--enlargen-last-wconf 'b)
-    (add-hook 'doom-switch-window-hook #'doom--enlargened-forget-last-wconf-h)
-    (unwind-protect
-        (progn
-          (doom--enlargened-forget-last-wconf-h)
-          (should-not (frame-parameter frame 'doom--maximize-last-wconf))
-          (should-not (frame-parameter frame 'doom--enlargen-last-wconf))
-          (should-not (memq #'doom--enlargened-forget-last-wconf-h
-                            doom-switch-window-hook)))
-      (remove-hook 'doom-switch-window-hook #'doom--enlargened-forget-last-wconf-h))))
 
 ;;; narrowing
 

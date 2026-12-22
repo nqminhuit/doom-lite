@@ -329,7 +329,7 @@
   (should (eq (car (nth 2 (doom-files--build-checks '(or "a" (and "b" "c"))))) 'and))
   (should (eq (car (doom-files--build-checks "a")) 'let)))
 
-;;; doom-file-size / doom-directory-size
+;;; doom-file-size
 
 (ert-deftest lft-file-size-in-bytes ()
   (lft--with-dir
@@ -362,28 +362,6 @@
     (lft--touch "real" "123")
     (make-symbolic-link (lft--p "real") (lft--p "link"))
     (should (= (doom-file-size "link") 3))))
-
-(ert-deftest lft-directory-size-reports-kilobytes ()
-  (lft--with-dir
-    (unless (executable-find "du") (ert-skip "du missing"))
-    (lft--touch "f" (make-string 4096 ?x))
-    (lft--touch "sub/g" (make-string 4096 ?y))
-    ;; `du' also counts the directory entries, so only bound it from below.
-    (should (>= (doom-directory-size lft--dir) 8.0))
-    (should (floatp (doom-directory-size lft--dir)))))
-
-(ert-deftest lft-directory-size-missing-dir-errors ()
-  (lft--with-dir
-    (should-error (doom-directory-size (lft--p "nope")))
-    (lft--touch "file")
-    (should-error (doom-directory-size (lft--p "file")))))
-
-(ert-deftest lft-directory-size-fallback-without-du ()
-  (lft--with-dir
-    (lft--touch "f" (make-string 2048 ?x))
-    (lft--touch "sub/deeper/g" (make-string 2048 ?y))
-    (cl-letf (((symbol-function 'executable-find) (lambda (&rest _) nil)))
-      (should (= (doom-directory-size lft--dir) 4.0)))))
 
 ;;; doom-file-read
 

@@ -20,11 +20,5 @@
          64 nil nil "...")))
      ((concat "Unknown " (sh "uname" "-v"))))))
 
-;;;###autoload
-(defun doom-system-cpus ()
-  "Return the max number of processing units on this system."
-  (with-memoization (get 'doom-system-cpus 'cached-value)
-    (num-processors)))
-
 (provide 'doom-lib '(system))
 ;;; system.el ends here

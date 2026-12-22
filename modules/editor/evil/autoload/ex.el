@@ -1,58 +1,5 @@
 ;;; editor/evil/autoload/ex.el -*- lexical-binding: t; -*-
 
-(defvar +evil--flag nil)
-
-(defun +evil--ex-match-init (name &optional face update-hook)
-  (with-current-buffer evil-ex-current-buffer
-    (cond
-     ((eq +evil--flag 'start)
-      (evil-ex-make-hl name
-        :face (or face 'evil-ex-lazy-highlight)
-        :update-hook (or update-hook #'evil-ex-pattern-update-ex-info))
-      (setq +evil--flag 'update))
-
-     ((eq +evil--flag 'stop)
-      (evil-ex-delete-hl name)))))
-
-(defun +evil--ex-buffer-match (arg &optional hl-name flags beg end)
-  (when (and (eq +evil--flag 'update)
-             evil-ex-substitute-highlight-all
-             (not (zerop (length arg))))
-    (condition-case lossage
-        (let* ((pattern (evil-ex-make-substitute-pattern
-                         arg
-                         (or flags (list))))
-               (range (or (evil-copy-range evil-ex-range)
-                          (evil-range (or beg (line-beginning-position))
-                                      (or end (line-end-position))
-                                      'line
-                                      :expanded t))))
-          (evil-expand-range range)
-          (evil-ex-hl-set-region hl-name
-                                 (max (evil-range-beginning range) (window-start))
-                                 (min (evil-range-end range) (window-end)))
-          (evil-ex-hl-change hl-name pattern))
-      (end-of-file
-       (evil-ex-pattern-update-ex-info nil "incomplete replacement"))
-      (user-error
-       (evil-ex-pattern-update-ex-info nil (format "?%s" lossage))))))
-
-;;;###autoload
-(defun +evil-ex-regexp-match (flag &optional arg invert)
-  (let ((hl-name 'evil-ex-buffer-match)
-        (+evil--flag flag))
-    (with-selected-window (minibuffer-selected-window)
-      (+evil--ex-match-init hl-name)
-      (cl-destructuring-bind (&optional arg flags)
-          (evil-delimited-arguments arg 2)
-        (dlet ((evil-ex-substitute-global
-                (if invert
-                    (not evil-ex-substitute-global)
-                  evil-ex-substitute-global)))
-          (+evil--ex-buffer-match
-           arg hl-name (string-to-list flags)))))))
-
-
 ;;
 ;;; Ex Commands
 

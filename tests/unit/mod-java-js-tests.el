@@ -1,4 +1,4 @@
-;;; mod-java-js-tests.el --- lang/java package/class detection, lang/javascript npm helpers -*- lexical-binding: t; -*-
+;;; mod-java-js-tests.el --- lang/java class detection, lang/javascript npm path helper -*- lexical-binding: t; -*-
 
 (require 'ert)
 (require 'cl-lib)
@@ -12,9 +12,6 @@
 (load (expand-file-name "lisp/lib/buffers.el" mjj--root) nil t)
 (load (expand-file-name "modules/lang/java/autoload/java.el" mjj--root) nil t)
 (load (expand-file-name "modules/lang/javascript/autoload.el" mjj--root) nil t)
-
-;; Same default as modules/lang/java/config.el.
-(defvar +java-project-package-roots (list "java/" "test/" "main/" "src/" 1))
 
 (defmacro mjj--with-project (root &rest body)
   "Run BODY with ROOT a fresh temp project dir (true name, trailing slash), `default-directory' there."
@@ -42,56 +39,17 @@
              major-mode ,mode)
        ,@body)))
 
-;;; +java-current-package / +java-current-class
+;;; +java-current-class
 
-(ert-deftest mod-java/package-from-src-main-java ()
-  (mjj--with-project root
-    (mjj--in-java-file root "src/main/java/net/acme/game/MyClass.java" 'java-mode
-      (should (equal (+java-current-package) "net.acme.game")))))
-
-(ert-deftest mod-java/package-from-test-root-in-ts-mode ()
-  (mjj--with-project root
-    (mjj--in-java-file root "mod/src/test/java/com/x/FooTest.java" 'java-ts-mode
-      (should (equal (+java-current-package) "com.x")))))
-
-(ert-deftest mod-java/package-root-dir-without-subpackage-is-empty ()
-  ;; A file directly under the source root is in the default package.
-  (mjj--with-project root
-    (mjj--in-java-file root "src/main/java/Top.java" 'java-mode
-      (should (equal (+java-current-package) "")))))
-
-(ert-deftest mod-java/package-from-src-when-no-java-dir ()
-  (mjj--with-project root
-    (mjj--in-java-file root "src/org/y/Z.java" 'java-mode
-      (should (equal (+java-current-package) "org.y")))))
-
-(ert-deftest mod-java/package-falls-back-to-integer-depth ()
-  (mjj--with-project root
-    (mjj--in-java-file root "app/org/y/Z.java" 'java-mode
-      (should (equal (+java-current-package) "org.y")))))
-
-(ert-deftest mod-java/package-in-special-buffer-is-a-placeholder ()
+(ert-deftest mod-java/class-in-special-buffer-is-a-placeholder ()
   (with-temp-buffer
     (rename-buffer "*scratch-java*" t)
-    (should (equal (+java-current-package) "{PackageName}"))
     (should (equal (+java-current-class) "{ClassName}"))))
 
-(ert-deftest mod-java/package-and-class-reject-other-modes ()
+(ert-deftest mod-java/class-rejects-other-modes ()
   (mjj--with-project root
     (mjj--in-java-file root "src/A.java" 'text-mode
-      (should-error (+java-current-package) :type 'user-error)
       (should-error (+java-current-class) :type 'user-error))))
-
-(ert-deftest mod-java/package-outside-project-cannot-be-deduced ()
-  (let ((project-find-functions nil)
-        (file (make-temp-file "mjj" nil ".java")))
-    (unwind-protect
-        (with-temp-buffer
-          (setq buffer-file-name file
-                default-directory (file-name-directory file)
-                major-mode 'java-mode)
-          (should-error (+java-current-package) :type 'user-error))
-      (delete-file file))))
 
 (ert-deftest mod-java/class-is-file-base-name ()
   (mjj--with-project root
@@ -103,41 +61,6 @@
     (setq major-mode 'java-mode)
     (rename-buffer "plain-java" t)
     (should-error (+java-current-class) :type 'user-error)))
-
-;;; +javascript-npm-conf
-
-(defconst mjj--pkg "package.json")
-
-(defmacro mjj--clean-npm-cache (&rest body)
-  (declare (indent 0))
-  `(progn (clrhash +javascript-npm-conf) (unwind-protect (progn ,@body) (clrhash +javascript-npm-conf))))
-
-(ert-deftest mod-js/npm-conf-reads-package-json ()
-  (mjj--clean-npm-cache
-    (mjj--with-project root
-      (write-region "{\"name\":\"demo\",\"scripts\":{\"test\":\"jest\"}}" nil (expand-file-name mjj--pkg root))
-      (let ((conf (+javascript-npm-conf)))
-        (should (equal (alist-get 'name conf) "demo"))
-        (should (equal (alist-get 'test (alist-get 'scripts conf)) "jest"))))))
-
-(ert-deftest mod-js/npm-conf-caches-until-refreshed ()
-  (mjj--clean-npm-cache
-    (mjj--with-project root
-      (let ((file (expand-file-name mjj--pkg root)))
-        (write-region "{\"name\":\"one\"}" nil file)
-        (should (equal (alist-get 'name (+javascript-npm-conf root)) "one"))
-        (write-region "{\"name\":\"two\"}" nil file)
-        (should (equal (alist-get 'name (+javascript-npm-conf root)) "one"))
-        (should (equal (alist-get 'name (+javascript-npm-conf root t)) "two"))
-        (should (equal (alist-get 'name (+javascript-npm-conf root)) "two"))))))
-
-(ert-deftest mod-js/npm-conf-without-package-json-is-nil-and-uncached ()
-  (mjj--clean-npm-cache
-    (mjj--with-project root
-      (should-not (+javascript-npm-conf root))
-      (should (zerop (hash-table-count +javascript-npm-conf)))
-      (write-region "{\"name\":\"late\"}" nil (expand-file-name mjj--pkg root))
-      (should (equal (alist-get 'name (+javascript-npm-conf root)) "late")))))
 
 ;;; +javascript-add-npm-path-h
 

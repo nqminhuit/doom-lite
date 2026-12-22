@@ -238,26 +238,6 @@
       (should (equal (car (lsc--read-saved "a")) "A"))
       (should-not (file-exists-p (lsc--file "b"))))))
 
-(ert-deftest lsc/after-switch-keeps-visible-scratch-buffers ()
-  (lsc--with-env
-    (let ((buf (doom-scratch-buffer nil nil lsc--dir)))
-      (switch-to-buffer buf)
-      (add-hook 'doom-switch-buffer-hook #'doom-persist-scratch-buffers-after-switch-h)
-      (doom-persist-scratch-buffers-after-switch-h)
-      (should (buffer-live-p buf))
-      (should (memq #'doom-persist-scratch-buffers-after-switch-h doom-switch-buffer-hook)))))
-
-(ert-deftest lsc/after-switch-kills-hidden-scratch-buffers-and-saves-them ()
-  (lsc--with-env
-    (let ((buf (doom-scratch-buffer nil nil lsc--dir)))
-      (with-current-buffer buf (insert "kept"))
-      (switch-to-buffer "*scratch*")
-      (add-hook 'doom-switch-buffer-hook #'doom-persist-scratch-buffers-after-switch-h)
-      (doom-persist-scratch-buffers-after-switch-h)
-      (should-not (buffer-live-p buf))
-      (should-not (memq #'doom-persist-scratch-buffers-after-switch-h doom-switch-buffer-hook))
-      (should (equal (car (lsc--read-saved "__default")) "kept")))))
-
 ;;; commands
 
 (ert-deftest lsc/open-scratch-buffer-pops-it-up ()

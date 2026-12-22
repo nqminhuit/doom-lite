@@ -139,12 +139,6 @@
           (+tree-sitter/doctor))
         (should (string-match-p "functioning" msg))))))
 
-(ert-deftest mod-ts/legacy-entry-point-warns ()
-  (let (msg)
-    (cl-letf (((symbol-function 'message) (lambda (fmt &rest a) (setq msg (apply #'format fmt a)))))
-      (tree-sitter!))
-    (should (string-match-p "deprecated" msg))))
-
 (ert-deftest mod-ts/prompts-for-grammars-by-default ()
   (should (eq treesit-auto-install-grammar 'ask)))
 

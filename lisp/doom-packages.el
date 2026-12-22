@@ -758,13 +758,6 @@ the installed packages on the `load-path'."
       plist)))
 
 ;;;###autoload
-(defun doom-package-set (package prop value)
-  "Set PROPERTY in PACKAGE's recipe to VALUE."
-  (setf (alist-get package doom-packages)
-        (plist-put (alist-get package doom-packages)
-                   prop value)))
-
-;;;###autoload
 (defun doom-package-recipe (package &optional prop nil-value)
   "Return PACKAGE's recipe with defaults filled in, or nil if it has none."
   (let ((plist (when-let* ((recipe (doom-package-get package :recipe)))
@@ -837,23 +830,10 @@ unless SKIP-UNREADABLE, which resumes scanning just after its start."
                          (read (current-buffer)))))
             (when form (funcall fn form beg (point)))))))))
 
-(defun doom-packages--read (file &optional noeval noerror)
+(defun doom-packages--read (file &optional noerror)
   (condition-case-unless-debug e
       (with-temp-buffer ; prevent buffer-local state from propagating
-        (if (not noeval)
-            (load file noerror 'nomessage 'nosuffix)
-          (when (file-exists-p file)
-            (insert-file-contents file)
-            ;; Scrape `package!' blocks from FILE for a comprehensive listing of
-            ;; packages used by this module. Unreadable forms must error out.
-            (doom-packages--map-package-forms
-             (lambda (form _beg _end)
-               (cl-destructuring-bind (_ name . plist) form
-                 (push (cons
-                        name (plist-put
-                              plist :modules
-                              (list (doom-module-context-key doom-module-context))))
-                       doom-packages)))))))
+        (load file noerror 'nomessage 'nosuffix))
     (user-error
      (user-error "%s" (error-message-string e)))
     (error
@@ -880,7 +860,7 @@ keys."
                                       key doom-module-packages-file)
                                      (doom-module-locate-path
                                       key doom-module-packages-file))))
-                 (doom-packages--read file nil 'noerror))))
+                 (doom-packages--read file 'noerror))))
       (with-doom-context 'package
         (let ((user? (assq :user module-list)))
           (when user?
