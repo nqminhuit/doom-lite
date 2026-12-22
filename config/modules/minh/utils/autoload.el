@@ -17,6 +17,12 @@ Built on demand so customising `m-fd-ignore-file' takes effect."
               (message "m-fd-ignore-file not found: %s (customize it); listing without it" ignore-file)
               (list "--exclude" ".git")))))
 
+(defun m--fd-executable ()
+  "Return the `fd' program name, or signal a `user-error' when there is none."
+  (or (bound-and-true-p doom-fd-executable)
+      (cl-find-if #'executable-find '("fdfind" "fd"))
+      (user-error "`fd' not found in `exec-path'; install fd, or run `doom sync --env' from a shell where it's on PATH and restart Emacs")))
+
 (defun m--call (program &rest args)
   "Run PROGRAM with ARGS and return its stdout as a string.
 Avoids `shell-command-to-string' (a slow shell startup per spawn).
@@ -219,7 +225,7 @@ ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs with
   (with-delayed-gc!
     (let* ((root (file-name-as-directory (expand-file-name root)))
            (files (split-string
-                   (apply #'m--call "fd" (append (m--fd-args) (list "." root)))
+                   (apply #'m--call (m--fd-executable) (append (m--fd-args) (list "." root)))
                    "\n" t)))
       ;; alist: (("display" . "realpath") ...).  `assoc' on it is O(n) but runs
       ;; once per invocation -- a hash table costs more to build (4.7ms at 20k
@@ -231,8 +237,7 @@ ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs with
   "Find and open a file in the current project using `fd` and `consult'."
   (interactive)
   (require 'consult)
-  (unless (executable-find "fd")
-    (user-error "`fd' not found in `exec-path'; install fd, or run `doom sync --env' from a shell where it's on PATH and restart Emacs"))
+  (m--fd-executable)                     ; fail before asking about the project
   (let* ((project (project-current))
          (proj (or (and project (project-root project))
                    (user-error "Not in a project")))
