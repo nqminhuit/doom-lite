@@ -52,9 +52,6 @@ Cached per terminal, since the mode line calls this on every redisplay."
         emoji
       fallback)))
 
-(defun m--get-parent-dir-only (mdir)
-  (file-name-nondirectory (directory-file-name (file-name-directory mdir))))
-
 ;;;###autoload
 (defun mtime/insert-current-millis ()
   "Insert the current time as milliseconds since the Unix epoch at point.
