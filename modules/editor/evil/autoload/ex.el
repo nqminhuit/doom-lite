@@ -154,7 +154,7 @@ This command understands vim file modifiers (like %:p:h). See
 (evil-define-command +evil:kill-matching-buffers (&optional bang pattern)
   "Kill all buffers matching PATTERN regexp. If BANG, only match project
 buffers."
-  (interactive "<a>")
+  (interactive "<!><a>")
   (doom/kill-matching-buffers
    pattern (if bang (doom-project-buffer-list))))
 
