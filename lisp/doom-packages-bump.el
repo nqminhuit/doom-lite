@@ -23,7 +23,7 @@ SHA is nil, with ERROR set, if REF could not be resolved."
        (let ((sha (and (eq status 0)
                        (cl-loop for line in (split-string out "\n" t)
                                 for (id name) = (split-string line "\t")
-                                if (and (equal name ref) (string-match-p "\\`[0-9a-f]\\{40\\}\\'" id))
+                                if (and (equal name ref) (string-match-p doom-packages--sha-re id))
                                 return (downcase id)))))
          (cons key (cons sha (unless sha
                                (if (eq status 0)
@@ -32,21 +32,8 @@ SHA is nil, with ERROR set, if REF could not be resolved."
    (doom-packages--run-pool
     jobs
     (lambda (job finish)
-      (pcase-let* ((`(,_key ,remote ,ref) job)
-                   (buf (generate-new-buffer " *doom-ls-remote*")))
-        (doom-packages--with-git-env
-          (push (make-process
-                 :name "doom-ls-remote" :buffer buf :noquery t
-                 :connection-type 'pipe
-                 ;; A stalled connection must fail rather than hang bump forever.
-                 :command (list "git" "-c" "http.lowSpeedLimit=1" "-c" "http.lowSpeedTime=30"
-                                "ls-remote" remote ref)
-                 :sentinel (lambda (proc _event)
-                             (unless (process-live-p proc)
-                               (let ((out (with-current-buffer buf (buffer-string))))
-                                 (kill-buffer buf)
-                                 (funcall finish (cons (process-exit-status proc) out))))))
-                doom-packages--pool-procs)))))))
+      (pcase-let ((`(,_key ,remote ,ref) job))
+        (doom-packages--git-async default-directory (list "ls-remote" remote ref) finish))))))
 
 (defun doom-packages--package-files ()
   "The packages.el files `doom-package-list' reads, in load order."
@@ -186,6 +173,26 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
   "Signal a `user-error' if tracked files in the checkout DIR have changes."
   (unless (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD")))
     (user-error doom-packages--dirty-checkout-format (abbreviate-file-name dir))))
+
+(defun doom-packages--ref-p (dir ref)
+  "Non-nil if REF resolves in the checkout DIR."
+  (zerop (car (doom-packages--git dir "rev-parse" "--verify" "--quiet" ref))))
+
+(defun doom-packages--index-dirty-p (dir)
+  "Non-nil if the index of the checkout DIR differs from HEAD."
+  (not (zerop (car (doom-packages--git dir "diff" "--cached" "--quiet")))))
+
+(defun doom-packages--unfinished-operation (dir)
+  "The name of the git operation left unfinished in the checkout DIR, or nil."
+  (or (cl-loop for (ref . name) in '(("MERGE_HEAD" . "merge")
+                                     ("CHERRY_PICK_HEAD" . "cherry-pick")
+                                     ("REVERT_HEAD" . "revert"))
+               if (doom-packages--ref-p dir ref) return name)
+      (cl-loop for (state . name) in '(("rebase-merge" . "rebase")
+                                       ("rebase-apply" . "rebase or am")
+                                       ("sequencer" . "cherry-pick or revert"))
+               for path = (cdr (doom-packages--git dir "rev-parse" "--git-path" state))
+               if (file-exists-p (expand-file-name path (file-name-as-directory dir))) return name)))
 
 (defun doom-packages--check-clean (files)
   "Signal a `user-error' unless every file of FILES is tracked and unmodified in git."
@@ -376,8 +383,7 @@ The canary driver reads it."
     (print! (warn "Could not resolve %s, skipping: %s") repo msg)))
 
 (defun doom-packages--print-bump-plan (updates total)
-  "Check the files of UPDATES are clean, then list the UPDATES out of TOTAL repos."
-  (doom-packages--check-clean (doom-packages--bump-files updates))
+  "List the UPDATES out of TOTAL repos."
   (dolist (up updates)
     (print! (item "%s: %s -> %s (%s)")
             (doom-packages--package-names up)
@@ -410,10 +416,14 @@ Returns non-nil if it wrote pins. Does not sync."
   (pcase-let ((`(,updates ,total ,failed) (doom-packages--bump-plan names)))
     (doom-packages--report-unresolved failed)
     (if (null updates)
-        (progn (print! (success "All pins are current"))
+        (progn (when failed
+                 (user-error "%d of %d repos could not be checked%s" (length failed) total
+                             (if (< (length failed) total) "; the rest are current" "")))
+               (print! (success "All pins are current"))
                nil)
+      (doom-packages--check-clean (doom-packages--bump-files updates))
       (doom-packages--print-bump-plan updates total)
-      (when (or yes? (y-or-n-p (format! "  %s" "Commit these pins, then sync, smoke-test and push?")))
+      (when (or yes? (y-or-n-p (format! "  %s" "Commit these pins, then sync and push?")))
         (let ((originals nil))
           (dolist (file (doom-packages--bump-files updates))
             (push (cons file (doom-packages--file-bytes file)) originals))
@@ -427,7 +437,7 @@ Returns non-nil if it wrote pins. Does not sync."
            'bump
            :repos (doom-packages--record-repos updates)
            :commits commits))
-          (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing and running smoke...")
+          (print! (success "Bumped %d repos, committed %s, not pushed yet; syncing...")
                   (length updates) (doom-packages--describe-commits commits)))
         t))))
 
@@ -454,6 +464,7 @@ Returns non-nil if it wrote pins. Does not sync."
           (doom-packages--maybe-write-canary-result nil total)
           (print! (success "All pins are current"))
           nil)
+      (doom-packages--check-clean (doom-packages--bump-files updates))
       (doom-packages--print-bump-plan updates total)
       (doom-packages--apply-bump updates)
       (doom-packages--maybe-write-canary-result updates total)
@@ -575,11 +586,19 @@ Does nothing if HEAD did not move, so an earlier record stays."
       (unless (and (file-directory-p dir) (doom-packages--in-head-p dir (plist-get c :sha)))
         (user-error "Commit %s is no longer in %s's history"
                     (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir)))
+      (when-let* ((operation (doom-packages--unfinished-operation dir)))
+        (user-error "%s has an unfinished %s; finish or abort it first"
+                    (abbreviate-file-name dir) operation))
       (when-let* ((dirty (cl-remove-if
                           (lambda (f) (not (doom-packages--file-dirty-p dir f)))
                           (plist-get c :files))))
         (user-error "%s has uncommitted changes; commit or stash them first"
-                    (mapconcat #'doom-packages--short-path dirty ", "))))))
+                    (mapconcat #'doom-packages--short-path dirty ", ")))
+      ;; A revert commits the index, so git refuses to start one over staged changes.
+      (when (and (not (eq (doom-packages--commit-action c) 'drop))
+                 (doom-packages--index-dirty-p dir))
+        (user-error "%s has staged changes; commit or unstage them first"
+                    (abbreviate-file-name dir))))))
 
 (defun doom-packages--bump-files-preflight (record)
   (let ((edited (cl-remove-if
@@ -601,7 +620,22 @@ Does nothing if HEAD did not move, so an earlier record stays."
         (user-error "%s is at %s, not %s where doom up left it; roll back by hand"
                     (abbreviate-file-name dir)
                     (doom-packages--abbrev head) (doom-packages--abbrev (plist-get record :to)))))
-    (doom-packages--check-checkout-clean dir)))
+    (doom-packages--check-checkout-clean dir)
+    (doom-packages--check-overwrites dir (plist-get record :from) (plist-get record :to))))
+
+(defun doom-packages--check-overwrites (dir from to)
+  "Signal a `user-error' if resetting DIR from TO to FROM would overwrite untracked files."
+  ;; --no-renames: a renamed file's old path must count as added too.
+  (let ((result (doom-packages--git dir "diff" "--name-only" "-z" "--no-renames" "--diff-filter=A" to from)))
+    (unless (zerop (car result))
+      (user-error "git diff failed in %s: %s" (abbreviate-file-name dir) (cdr result)))
+    (when-let* ((existing (cl-remove-if-not
+                           (lambda (path)
+                             (let ((file (expand-file-name path (file-name-as-directory dir))))
+                               (or (file-exists-p file) (file-symlink-p file))))
+                           (split-string (cdr result) "\0" t))))
+      (user-error "rolling back would overwrite untracked files: %s; move them away first"
+                  (string-join existing ", ")))))
 
 (defun doom-packages--pins-in (text)
   "Alist of (PACKAGE . PIN) for the `package!' forms of TEXT that set a literal :pin."
@@ -680,11 +714,20 @@ Does nothing if HEAD did not move, so an earlier record stays."
   (let (done)
     (dolist (c commits)
       (let* ((dir (plist-get c :dir))
-             (result (doom-packages--user-git dir "revert" "--no-edit" (plist-get c :sha))))
+             ;; Begun after the preflight, e.g. while the prompt was open: not ours to undo.
+             (busy (or (doom-packages--unfinished-operation dir) (doom-packages--index-dirty-p dir)))
+             (result (if busy
+                         '(1 . "it has an unfinished git operation or staged changes")
+                       (doom-packages--user-git dir "revert" "--no-edit" (plist-get c :sha)))))
         (if (zerop (car result))
             (push dir done)
-          (let ((stuck (unless (zerop (car (doom-packages--user-git dir "revert" "--abort")))
-                         (list dir))))
+          ;; Undo only what this revert left behind: its conflict, or changes it could not commit.
+          (let* ((undo (cond (busy nil)
+                             ((doom-packages--ref-p dir "REVERT_HEAD") '("revert" "--abort"))
+                             ((doom-packages--index-dirty-p dir) '("reset" "--merge"))))
+                 (stuck (and undo
+                             (not (zerop (car (apply #'doom-packages--user-git dir undo))))
+                             (list dir))))
             ;; --keep, not --hard: other uncommitted work in the repo must survive.
             (dolist (d done)
               (unless (zerop (car (doom-packages--user-git d "reset" "--keep" "HEAD~1")))
@@ -707,7 +750,7 @@ Does nothing if HEAD did not move, so an earlier record stays."
   (let ((dir (plist-get c :dir))
         (sha (plist-get c :sha)))
     (cond ((doom-packages--pushed-p dir sha (plist-get c :pushed)) 'revert-pushed)
-          ((equal (doom-packages--head dir) sha) 'drop)
+          ((equal (doom-packages--checkout-head dir) sha) 'drop)
           (t 'revert-local))))
 
 (defun doom-packages--bump-apply (record)

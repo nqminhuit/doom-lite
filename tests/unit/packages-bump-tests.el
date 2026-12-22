@@ -478,13 +478,14 @@
       (pbt--commit "a")
       (pbt--write pbt--module-file (pbt--decl 'a))
       (cl-letf (((symbol-function 'make-process)
-                 (lambda (&rest args) (push (plist-get args :command) commands) (apply orig args))))
+                 (lambda (&rest args)
+                   (when (member "ls-remote" (plist-get args :command))
+                     (push process-environment commands))
+                   (apply orig args))))
         (pbt--bump nil nil))
-      (let ((cmd (cl-find-if (lambda (c) (member "ls-remote" c)) commands)))
-        (should cmd)
-        (should (member "http.lowSpeedTime=30" cmd))
-        (should (< (cl-position "http.lowSpeedTime=30" cmd :test #'equal)
-                   (cl-position "ls-remote" cmd :test #'equal)))))))
+      (should commands)
+      (should (member "GIT_HTTP_LOW_SPEED_LIMIT=1" (car commands)))
+      (should (member "GIT_HTTP_LOW_SPEED_TIME=30" (car commands))))))
 
 (ert-deftest pbt-user-error-message-with-percent-is-kept ()
   (let ((file (make-temp-file "pbt-pct")))
@@ -590,5 +591,65 @@
           (doom-emacs-dir (concat pbt--home ".config/emacs/")))
       (make-directory active t)
       (should (doom-packages-active-install-p)))))
+
+(ert-deftest pbt-unreachable-repo-with-nothing-moved-is-an-error ()
+  (pbt--with-env
+    (let ((a (pbt--commit "a")))
+      (pbt--write pbt--module-file (concat (pbt--decl 'a a) (pbt--decl 'gone pbt-old)))
+      (let ((err (should-error (pbt--bump nil t) :type 'user-error)))
+        (should (equal (cadr err) "1 of 2 repos could not be checked; the rest are current")))
+      (should-not (string-match-p pbt-up-to-date (pbt--output))))))
+
+(ert-deftest pbt-no-repo-reachable-is-an-error ()
+  (pbt--with-env
+    (pbt--write pbt--module-file (concat (pbt--decl 'gone) (pbt--decl 'gone2)))
+    (let ((err (should-error (pbt--bump nil t) :type 'user-error)))
+      (should (equal (cadr err) "2 of 2 repos could not be checked")))))
+
+;;; bin/doom-bump refusals
+
+(defun pbt--load-bump-cli ()
+  "Return a function of (OPTS &rest PACKAGES) that runs the body of `defcli! bump' in bin/doom-bump.
+`get!' reads its key from OPTS, the plist of flag values."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "bin/doom-bump" pbt-root))
+    (goto-char (point-min))
+    (unless (search-forward "(defcli! bump" nil t)
+      (error "bin/doom-bump has no `defcli! bump' form"))
+    (goto-char (match-beginning 0))
+    (let* ((form (read (current-buffer)))
+           (spec (nth 2 form))
+           (flags (cl-loop for s in spec until (eq s '&args) collect (car s)))
+           (rest-var (cadr (memq '&args spec)))
+           (body (nthcdr 4 form)))
+      (eval `(cl-macrolet ((get! (key) (list 'plist-get 'pbt--opts key)))
+               (lambda (pbt--opts &rest ,rest-var)
+                 (let* ,(mapcar (lambda (f) (list f (list 'plist-get 'pbt--opts (intern (format ":%s" f)))))
+                                flags)
+                   ,@body)))
+            t))))
+
+(ert-deftest pbt-bump-cli-refuses-canary-with-push-pending ()
+  (let ((bump (pbt--load-bump-cli)) (called nil))
+    (cl-letf (((symbol-function 'doom-packages-push-bump) (lambda (&rest _) (setq called t)))
+              ((symbol-function 'doom-packages-bump-canary) (lambda (&rest _) (setq called t))))
+      (let ((err (should-error (funcall bump '(:push-pending? t :canary? t)) :type 'user-error)))
+        (should (string-match-p "cannot be combined with --push-pending" (cadr err))))
+      (should-not called))))
+
+(ert-deftest pbt-bump-cli-refuses-canary-in-active-install ()
+  (let ((bump (pbt--load-bump-cli)) (called nil) (doom-emacs-dir "/fake/doom-lite/"))
+    (cl-letf (((symbol-function 'doom-packages-active-install-p) (lambda () t))
+              ((symbol-function 'doom-packages-bump-canary) (lambda (&rest _) (setq called t))))
+      (let ((err (should-error (funcall bump '(:canary? t)) :type 'user-error)))
+        (should (string-match-p "/fake/doom-lite/" (cadr err))))
+      (should-not called))))
+
+(ert-deftest pbt-bump-cli-canary-override-runs-in-active-install ()
+  (let ((bump (pbt--load-bump-cli)) (called nil))
+    (cl-letf (((symbol-function 'doom-packages-active-install-p) (lambda () t))
+              ((symbol-function 'doom-packages-bump-canary) (lambda (&rest _) (setq called t))))
+      (should (funcall bump '(:canary? t :suppress-prompts? t)))
+      (should called))))
 
 ;;; packages-bump-tests.el ends here

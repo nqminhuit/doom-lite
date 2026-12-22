@@ -170,6 +170,23 @@
       (should (equal (pb-test--head "a") (plist-get (cdr a) :pin))))))
 
 
+(ert-deftest pb-test-fetch-runs-with-low-speed-limit-in-env ()
+  (pb-test--with-env
+    (let* ((pin (pb-test--commit "o/a" (pb-test--lib 'a)))
+           (orig (symbol-function 'make-process))
+           envs)
+      (setq doom-packages (list (pb-test--decl 'a pin)))
+      (cl-letf (((symbol-function 'make-process)
+                 (lambda (&rest args)
+                   (when (member "fetch" (plist-get args :command))
+                     (push process-environment envs))
+                   (apply orig args))))
+        (doom-packages-ensure))
+      (should envs)
+      (should (member "GIT_HTTP_LOW_SPEED_LIMIT=1" (car envs)))
+      (should (member "GIT_HTTP_LOW_SPEED_TIME=30" (car envs))))))
+
+
 ;;; Job pool and parallel checkout
 
 (defun pb-test--spawn (finish seconds value)
@@ -438,6 +455,27 @@
       (should (file-directory-p (doom-packages--build-dir 'x))))))
 
 
+(ert-deftest pb-test-needs-newer-emacs-fails-after-checkout ()
+  (pb-test--with-env
+    (let ((x (pb-test--decl 'x (pb-test--commit "o/x" (list (cons "x.el" ";;; x.el --- t -*- lexical-binding: t -*-\n;; Package-Requires: ((emacs \"99.1\"))\n;;; Code:\n(provide 'x)\n"))))))
+      (setq doom-packages (list x))
+      (should (string-match-p "needs Emacs 99.1" (pb-test--error #'doom-packages-ensure)))
+      (should-not (file-exists-p (doom-packages-build-root))))))
+
+(ert-deftest pb-test-ignored-dependency-missing-from-emacs-fails-after-checkout ()
+  (pb-test--stage-2 '(ghost) `((ghost :ignore t :declared-in ,pb-test-packages-file))
+                    "ghost, which is ignored and not part of Emacs"))
+
+(ert-deftest pb-test-checkout-head-off-pin-fails ()
+  (pb-test--with-env
+    (let ((pin (pb-test--commit "o/x" (pb-test--lib 'x)))
+          (other (make-string 40 ?3)))
+      (setq doom-packages (list (pb-test--decl 'x pin)))
+      (cl-letf (((symbol-function 'doom-packages--head)
+                 (lambda (dir) (and (file-directory-p (file-name-concat dir ".git")) other))))
+        (should (string-match-p "not its pin" (pb-test--error #'doom-packages-ensure)))))))
+
+
 ;;; Build order
 
 (ert-deftest pb-test-dependencies-are-built-before-dependents ()
@@ -526,6 +564,44 @@
         (goto-char (point-min))
         (should (search-forward "(autoload 'vx-hello \"vx\"" nil t))))))
 
+
+(defun pb-test--state-entry (package)
+  (assq package (doom-packages--read-state)))
+
+(ert-deftest pb-test-interrupted-forced-build-forgets-its-state ()
+  (pb-test--with-env
+    (setq doom-packages (list (pb-test--package 'foo) (pb-test--package 'bar)))
+    (doom-packages-ensure)
+    (should (pb-test--state-entry 'foo))
+    (should (pb-test--state-entry 'bar))
+    (let ((orig (symbol-function 'doom-packages--build-start)) (calls 0))
+      (cl-letf (((symbol-function 'doom-packages--build-start)
+                 (lambda (&rest args)
+                   (if (= 1 (cl-incf calls)) (signal 'quit nil) (apply orig args)))))
+        (condition-case nil (doom-packages-ensure t) (quit nil))))
+    (should-not (pb-test--state-entry 'foo))
+    (should-not (pb-test--state-entry 'bar))
+    (doom-packages-ensure)
+    (should (equal (sort (copy-sequence doom-packages--last-build-order) #'string<) '(bar foo)))))
+
+(ert-deftest pb-test-interrupted-rebuild-keeps-untouched-state ()
+  (pb-test--with-env
+    (setq doom-packages (list (pb-test--package 'foo) (pb-test--package 'bar)))
+    (doom-packages-ensure)
+    (setf (plist-get (cdr (assq 'bar doom-packages)) :pin)
+          (pb-test--commit "o/bar" (pb-test--lib 'bar nil "(defun bar-two () 2)\n")))
+    (cl-letf (((symbol-function 'doom-packages--build-start) (lambda (&rest _) (signal 'quit nil))))
+      (condition-case nil (doom-packages-ensure) (quit nil)))
+    (should (pb-test--state-entry 'foo))
+    (should-not (pb-test--state-entry 'bar))))
+
+(ert-deftest pb-test-files-landing-on-one-path-is-an-error ()
+  (pb-test--with-env
+    (let* ((pin (pb-test--commit "o/x" (list (cons "a/x.el" ";;; x.el --- t\n")
+                                             (cons "b/x.el" ";;; x.el --- t\n"))))
+           (x (pb-test--decl 'x pin '(:files ("a/x.el" "b/x.el")))))
+      (setq doom-packages (list x))
+      (should (string-match-p "both land at x.el" (pb-test--error #'doom-packages-ensure))))))
 
 ;;; gc
 
