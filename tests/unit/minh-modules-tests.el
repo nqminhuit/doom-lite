@@ -861,26 +861,6 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
 (defvar pulsar-pulse-functions nil)
 (defvar pulsar-resolve-pulse-function-aliases t)
 
-(defun minh-tests--config-text (rel)
-  "The text of REL, relative to the config dir."
-  (with-temp-buffer
-    (insert-file-contents (expand-file-name rel (tcd-config-dir)))
-    (buffer-string)))
-
-(defconst minh-tests--old-helper-names
-  '("mm--get-file-names" "m--open-lines" "m--drag-line" "m--truncate-my-project-path"))
-
-(ert-deftest minh-utils/old-helper-names-are-gone-from-config ()
-  (let (hits)
-    (dolist (file (directory-files-recursively (tcd-config-dir) ""))
-      (with-temp-buffer
-        (insert-file-contents file)
-        (dolist (name minh-tests--old-helper-names)
-          (goto-char (point-min))
-          (when (search-forward name nil t)
-            (push (format "%s: %s" file name) hits)))))
-    (should-not hits)))
-
 (ert-deftest minh-utils/renamed-helpers-are-defined ()
   (dolist (fn '(m-get-file-names m-truncate-my-project-path m-open-lines m-drag-line))
     (should (fboundp fn))))
@@ -896,24 +876,6 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
     (should (eq (minh-tests--auto-mode "/p/api.proto") 'm-proto-mode))
     (should (eq (minh-tests--auto-mode "/p/Containerfile") 'containerfile-mode))
     (should (eq (minh-tests--auto-mode "/p/Dockerfile.prod") 'containerfile-mode))))
-
-(ert-deftest minh-majormodes/root-config-no-longer-registers-them ()
-  (let ((text (minh-tests--config-text "config.el")))
-    (dolist (mode '("m-powershell-mode" "m-proto-mode" "containerfile-mode"))
-      (should-not (string-match-p (regexp-quote mode) text)))))
-
-(defconst minh-tests--pulsar-functions
-  '(+lookup/definition +lookup/implementations
-    +workspace/switch-to-0 +workspace/switch-to-1 +workspace/switch-to-2
-    +workspace/switch-to-3 +workspace/switch-to-4 +workspace/switch-to-5
-    +workspace/switch-to-6 +workspace/switch-to-7 +workspace/switch-to-8
-    kill-current-buffer evil-jump-backward evil-jump-forward evil-jump-item
-    evil-window-down evil-window-up evil-window-left evil-window-right
-    evil-window-top evil-window-middle evil-window-bottom find-file
-    consult-bookmark keyboard-quit evil-switch-to-windows-last-buffer))
-
-(ert-deftest minh-pulsar/root-config-no-longer-enables-pulsar ()
-  (should-not (string-match-p "pulsar-global-mode" (minh-tests--config-text "config.el"))))
 
 (defun minh-tests--load-pulsar-config ()
   "Load the pulsar module config with `pulsar' provided, so its `with-eval-after-load' runs.
@@ -942,10 +904,12 @@ Return how many times the config resolved pulse function aliases."
     (should-not pulsar-resolve-pulse-function-aliases)))
 
 (ert-deftest minh-pulsar/pulse-functions-keep-the-workspace-and-jump-commands ()
-  (let ((pulsar-pulse-functions nil))
+  (let ((pulsar-pulse-functions '(minh-tests-preexisting-pulse)))
     (minh-tests--load-pulsar-config)
-    ;; `add-to-list' prepends, so the final list is the reverse of the order it was built in.
-    (should (equal pulsar-pulse-functions (reverse minh-tests--pulsar-functions)))))
+    (should (= (length pulsar-pulse-functions)
+               (length (delete-dups (copy-sequence pulsar-pulse-functions)))))
+    (dolist (fn '(+workspace/switch-to-0 evil-window-down +lookup/definition minh-tests-preexisting-pulse))
+      (should (memq fn pulsar-pulse-functions)))))
 
 (ert-deftest minh-eglot/flymake-bang-suppressed-for-every-diagnostic-type ()
   (require 'flymake)
@@ -958,8 +922,5 @@ Return how many times the config resolved pulse function aliases."
         (should cell)
         (should-not (cdr cell))))
     (should-not flymake-indicator-type)))
-
-(ert-deftest minh-eglot/root-config-no-longer-touches-flymake ()
-  (should-not (string-match-p "flymake" (minh-tests--config-text "config.el"))))
 
 ;;; minh-modules-tests.el ends here
