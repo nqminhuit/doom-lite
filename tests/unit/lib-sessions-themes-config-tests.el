@@ -127,11 +127,19 @@
         (should restored)
         (should (equal (with-current-buffer restored (buffer-string)) "restore me"))))))
 
-(ert-deftest lst/load-session-without-file-only-reports ()
+(ert-deftest lst/load-session-without-file-signals-user-error ()
   (lst--with-session-env dir
     (let* ((missing (expand-file-name "none.desktop" dir))
-           (msgs (lst--messages (lambda () (doom-load-session missing)))))
-      (should (cl-some (lambda (m) (string-prefix-p "No session file at" m)) msgs)))))
+           (err (should-error (doom-load-session missing) :type 'user-error)))
+      (should (string-prefix-p "No session file at" (cadr err))))))
+
+(ert-deftest lst/quickload-forced-without-file-signals-user-error ()
+  (lst--with-session-env _dir
+    (let (msgs)
+      (cl-letf (((symbol-function 'message)
+                 (lambda (fmt &rest args) (when fmt (push (apply #'format fmt args) msgs)))))
+        (should-error (doom/quickload-session t) :type 'user-error))
+      (should-not (member "Session restored. Welcome back." msgs)))))
 
 (ert-deftest lst/load-session-fakes-display-in-daemon ()
   (lst--with-session-env dir

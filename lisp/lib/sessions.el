@@ -36,7 +36,7 @@
   (setq file (expand-file-name (or file (doom-session-file))))
   (message "Attempting to load %s" file)
   (cond ((not (file-readable-p file))
-         (message "No session file at %S to read from" file))
+         (user-error "No session file at %s" (abbreviate-file-name file)))
         ((and (require 'frameset nil t)
               (require 'desktop nil t))
          (dlet ((desktop-file-modtime nil)

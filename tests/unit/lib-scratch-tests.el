@@ -294,6 +294,26 @@
       (doom/toggle-scratch-buffer nil nil 'same-window)
       (should (get-buffer-window buf)))))
 
+(ert-deftest lsc/toggle-scratch-buffer-prefix-arg-closes-window-keeps-text ()
+  (lsc--with-env
+    (split-window-below)
+    (doom/toggle-scratch-buffer nil nil 'same-window)
+    (let ((buf (get-buffer lsc--default-name)))
+      (with-current-buffer buf (insert "keep me"))
+      (doom/toggle-scratch-buffer '(4) nil 'same-window)
+      (should-not (get-buffer-window buf))
+      (should (equal (with-current-buffer buf (buffer-string)) "keep me")))))
+
+(ert-deftest lsc/toggle-scratch-buffer-only-window-closes-without-error ()
+  (lsc--with-env
+    (doom/toggle-scratch-buffer nil nil 'same-window)
+    (let ((buf (get-buffer lsc--default-name)))
+      (with-current-buffer buf (insert "keep me"))
+      (doom/toggle-scratch-buffer nil nil 'same-window)
+      (should-not (eq (window-buffer (selected-window)) buf))
+      (should (buffer-live-p buf))
+      (should (equal (with-current-buffer buf (buffer-string)) "keep me")))))
+
 (ert-deftest lsc/toggle-project-scratch-buffer-targets-project-buffer ()
   (lsc--with-env
     (split-window-below)
