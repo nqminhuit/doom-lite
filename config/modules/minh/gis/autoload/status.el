@@ -190,23 +190,26 @@ Each line is a snapshot of every module, so only the newest one matters."
               (setq gis--progress snapshot)
               (gis--apply-progress snapshot))))))))
 
-(defun gis--command-start (buffer label)
-  "Mark BUFFER, when there is one, as running a gis command doing LABEL."
+(defun gis--command-start (buffer label &optional background)
+  "Mark BUFFER, when there is one, as running a gis command doing LABEL.
+A BACKGROUND run leaves the last command's progress markers alone."
   (when buffer
     (with-current-buffer buffer
       (setq gis--command-label label
-            gis--command-log nil
-            gis--progress nil)
+            gis--command-log nil)
       (setq-local mode-line-process (format " %s" label))
       (force-mode-line-update)
-      ;; A command with no progress stream would otherwise leave the last
-      ;; one's markers standing for its whole run.
-      (gis--apply-progress nil))))
+      (unless background
+        (setq gis--progress nil)
+        ;; A command with no progress stream would otherwise leave the last
+        ;; one's markers standing for its whole run.
+        (gis--apply-progress nil)))))
 
-(defun gis--command-finished (buffer label status fallback &optional log)
+(defun gis--command-finished (buffer label status fallback &optional log background)
   "Report the exit of the LABEL command with STATUS and refresh BUFFER.
 FALLBACK is its stdout, quoted only when stderr said nothing.
-LOG is the stderr lines, used when there is no live BUFFER to hold them."
+LOG is the stderr lines, used when there is no live BUFFER to hold them.
+A BACKGROUND run keeps the markers and says nothing on a clean success."
   (let ((log (if (buffer-live-p buffer)
                  (buffer-local-value 'gis--command-log buffer)
                log)))
@@ -220,10 +223,11 @@ LOG is the stderr lines, used when there is no live BUFFER to hold them."
         ;; command, so its last snapshot can be lost.  A module left mid-flight
         ;; would then keep its marker for good, the states now outliving the
         ;; command -- drop what did not reach a final state instead.
-        (setq gis--progress
-              (seq-filter (lambda (state)
-                            (member (cdr state) '("done" "failed")))
-                          gis--progress))
+        (unless background
+          (setq gis--progress
+                (seq-filter (lambda (state)
+                              (member (cdr state) '("done" "failed")))
+                            gis--progress)))
         (gis--status-refresh)))
     (let ((warnings (string-trim (string-join log "\n"))))
       (cond
@@ -239,14 +243,15 @@ LOG is the stderr lines, used when there is no live BUFFER to hold them."
        ;; what they showed before.
        ((not (string-empty-p warnings))
         (message "gis %s finished: %s" label (ansi-color-apply warnings)))
-       (t (message "gis %s finished." label))))))
+       ((not background) (message "gis %s finished." label))))))
 
-(defun gis--run-command (args label buffer)
+(defun gis--run-command (args label buffer &optional background)
   "Run `gis-program' with ARGS, reporting progress into BUFFER as LABEL.
 The streams are kept apart because `--progress' writes to stderr; stdout
 is collected only so that a failure has something to quote.  Without a
-BUFFER to filter into, stderr stays in its own buffer until the exit."
-  (gis--command-start buffer label)
+BUFFER to filter into, stderr stays in its own buffer until the exit.
+BACKGROUND is passed on to `gis--command-start' and `gis--command-finished'."
+  (gis--command-start buffer label background)
   (let* ((out (generate-new-buffer " *gis-command-stdout*"))
          (err (generate-new-buffer " *gis-command-stderr*"))
          (proc (make-process
@@ -267,7 +272,8 @@ BUFFER to filter into, stderr stays in its own buffer until the exit."
                                   (split-string (buffer-string) "\n")))))
                       (gis--discard-buffer out)
                       (gis--discard-buffer err)
-                      (gis--command-finished buffer label status stdout log)))))))
+                      (gis--command-finished
+                       buffer label status stdout log background)))))))
     ;; As in `gis--run': the `:stderr' process inherits neither `:noquery'
     ;; nor silence about finishing.
     (when-let* ((errproc (get-buffer-process err)))
@@ -286,7 +292,7 @@ there is no interactive context to report a `user-error' to."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (unless (process-live-p gis--command-process)
-        (gis--run-command '("fetch" "--progress") "auto-fetching" buffer)))))
+        (gis--run-command '("fetch") "auto-fetching" buffer t)))))
 
 (defun gis--command-buffer (root)
   "The status buffer of ROOT, refusing while a command is running in it.
