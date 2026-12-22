@@ -144,6 +144,9 @@ Falls back to `buffer-name` if nothing is found."
                  when result return result)
         (buffer-name))))
 
+(defconst m--file-name-separator "\t"
+  "Separates the base name from the directory in `m-get-file-names' candidates.")
+
 (defun m--align-separate (left right width)
   "Return a string concated by LEFT and RIGHT.
 While LEFT will be left aligned, and RIGHT will be right aligned within
@@ -162,16 +165,15 @@ so callers can hoist it out of a loop over thousands of candidates."
 
 ;;;###autoload
 (defun m-get-file-names (lst proj)
-  "Build an alist of (DISPLAY . PATH) from the file paths in LST.
-DISPLAY is the base name with the directory -- relative to PROJ --
-right-aligned in a shadowed column.
+  "Build an alist of (CANDIDATE . PATH) from the file paths in LST.
+CANDIDATE is the base name, followed by `m--file-name-separator' and the
+directory relative to PROJ if there is one.  `m-file-name-affix' lays it out.
 
 The relative directory is derived by slicing PROJ off the front of each
 path instead of calling `file-relative-name', which otherwise accounts
 for ~75% of this function's runtime (252ms of 335ms over 20k paths).
 Paths that do not live under PROJ fall back to `file-relative-name'."
-  (let* ((width (m--completion-column-width))
-         (prefix (and proj (not (string-empty-p proj)) (file-name-as-directory proj)))
+  (let* ((prefix (and proj (not (string-empty-p proj)) (file-name-as-directory proj)))
          (plen (length prefix))
          cand)
     (dolist (i lst (nreverse cand))
@@ -184,13 +186,26 @@ Paths that do not live under PROJ fall back to `file-relative-name'."
                     (if (= cut plen) "./" (substring i plen cut)))
                    ;; Relative paths, or siblings of PROJ needing "../".
                    (t (file-relative-name (substring i 0 cut) proj)))))
-        (push (cons (if dir
-                        (m--align-separate
-                         base (propertize dir 'face 'font-lock-comment-face) width)
-                      base)
-                    i)
+        (push (cons (if dir (concat base m--file-name-separator dir) base) i)
               cand)))))
 
+;;;###autoload
+(defun m-file-name-affix ()
+  "Return a consult `:annotate' function for `m-get-file-names' candidates.
+It right-aligns the directory, to the width of the window current now."
+  (let ((width (m--completion-column-width)))
+    (lambda (cand)
+      (list (if-let* ((sep (string-search m--file-name-separator cand)))
+                ;; `substring' keeps the completion highlights of CAND.
+                (let* ((dir (substring cand (1+ sep)))
+                       (plain (substring-no-properties dir)))
+                  (add-face-text-property 0 (length dir) 'font-lock-comment-face t dir)
+                  (let ((display (m--align-separate (substring cand 0 sep) dir width)))
+                    ;; The `:group' function gets this string, not CAND.
+                    (put-text-property 0 (length display) 'm-file-dir plain display)
+                    display))
+              cand)
+            "" ""))))
 
 ;;;###autoload
 (defun m--consult-read-files (candidates &rest options)
@@ -227,6 +242,7 @@ ROOT is expanded first: `project-root' may be `~'-abbreviated and `fd' runs with
                                         resolved-cand
                                         :lookup (lambda (sel &rest _) (cdr (assoc sel resolved-cand)))
                                         ;; :initial "!test "
+                                        :annotate (m-file-name-affix)
                                         :prompt "Find file: ")))
       (find-file selected)))
   (setq this-command 'find-file))

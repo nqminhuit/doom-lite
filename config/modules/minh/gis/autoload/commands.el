@@ -2,6 +2,7 @@
 
 (require 'gis-status (expand-file-name "status" (file-name-directory (macroexp-file-name))))
 
+(defvar m--file-name-separator)
 (declare-function m--consult-read-files "../../utils/autoload" (candidates &rest options))
 
 ;;;###autoload
@@ -136,13 +137,15 @@ The status document already carries it, so this no longer has to ask git."
                                   (lambda (cand transform)
                                     (if transform
                                         cand
-                                      ;; A path with no directory part (a file
-                                      ;; at the module root) has no second
-                                      ;; field; group those under "/".
-                                      (let ((dir (cadr (split-string cand "\s" t))))
+                                      ;; CAND is either shown (property) or raw (separator).
+                                      (let ((dir (or (get-text-property 0 'm-file-dir cand)
+                                                     (when-let* ((sep (string-search m--file-name-separator cand)))
+                                                       (substring cand (1+ sep))))))
+                                        ;; A file at the module root has no directory.
                                         (if dir
                                             (upcase (car (file-name-split dir)))
                                           "/"))))
+                                  :annotate (m-file-name-affix)
                                   :require-match t
                                   :prompt "Find (modified vc) file: ")))
     (unless selected (user-error "No file selected"))
