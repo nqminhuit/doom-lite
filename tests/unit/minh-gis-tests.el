@@ -82,9 +82,10 @@ Byte-compiler warnings are dropped: coverage instrumentation compiles the sentin
 (defun minh-gis-tests--run-unwatched (script)
   "Run SCRIPT as the gis program with no status buffer; return the messages it gave."
   (minh-gis-tests--capture-messages messages
-    (let* ((gis-program "sh")
-           (proc (gis--run-command (list "-c" script) minh-gis-tests--label nil)))
-      (minh-gis-tests--wait (lambda () (not (process-live-p proc)))))))
+    (let ((gis-program "sh"))
+      (gis--run-command (list "-c" script) minh-gis-tests--label nil)
+      ;; The sentinel reports and kills the buffers; the process can look dead before it has run.
+      (minh-gis-tests--wait #'minh-gis-tests--no-leftovers-p))))
 
 (defun minh-gis-tests--run-in (buffer script label &optional background)
   "Run SCRIPT as the gis program in BUFFER as LABEL, and wait for it to end."
