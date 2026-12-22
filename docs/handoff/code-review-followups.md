@@ -15,7 +15,7 @@ Everything is merged into `master` with `--no-ff` and pushed, and CI is green, u
   - Magit refreshes force `diff-hl-update`, so staged changes show.
 - **Q6:** `tests/compile-check.el` now also covers `config/modules/minh/` (`f82c8660e`). For config files, undefined functions and variables are only flagged when they use a repo prefix.
 - **P9:** the Coverage job is skipped on pull requests, and `tests/run.sh` runs in parallel (`TEST_JOBS`, default `nproc`; serial under `COVERAGE=1`) (`9b121eb93`). The CI unit-test step dropped from 39 s to 13 s.
-- **P10a, won't do:** measured GC pauses are about 30 ms, roughly once every 1.5 min with jdtls and magit. The note is in `CODE_REVIEW.md`, commit `e423dcb69`.
+- **P10a, won't do:** measured GC pauses are about 30 ms, roughly once every 1.5 min with jdtls and magit. The note is in `CODE_REVIEW.md`, commit `c442e64e6`.
 - **P10b, no change:** measured in a tty magit with a 200k-char line, redisplay takes 0–9 ms. Turning `visual-line-mode` off made it worse (~76 ms). This is not recorded in `CODE_REVIEW.md`.
 
 ## Gaps
