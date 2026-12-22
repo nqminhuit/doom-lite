@@ -77,8 +77,7 @@ the module at point."
 
 ;;;###autoload
 (defun gis/yank-branch-name ()
-  "Copy the branch of the module of the row at point.
-The status document already carries it, so this no longer has to ask git."
+  "Copy the branch of the module of the row at point."
   (interactive)
   (let* ((object (or (vtable-current-object) (user-error "No module at point")))
          (branch (plist-get (plist-get object :branch) :name)))
@@ -128,9 +127,7 @@ The status document already carries it, so this no longer has to ask git."
          (raw-candidates (or (process-lines gis-program "files")
                              (user-error "No modified files")))
          ;; `gis files' prints module-relative paths, so this is the root
-         ;; they are relative to.  Was "", which resolved to the same thing
-         ;; only by way of `file-relative-name' falling back on
-         ;; `default-directory'.
+         ;; they are relative to.
          (candidates (m-get-file-names raw-candidates default-directory))
          (selected (consult--read candidates
                                   :lookup (lambda (selected &rest _) (cdr (assoc selected candidates)))

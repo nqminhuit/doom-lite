@@ -113,9 +113,6 @@ or under a bottom popup.  Leans on the window.el internal Doom also rebinds."
   (interactive)
   (gis--call-outside-panel #'project-eshell))
 
-(define-obsolete-function-alias 'gis/status-one-line #'gis/status "2026-08-26"
-  "The one line and the expanded view were replaced by a single table.")
-
 (defun gis-status-init (args)
   "Fill the current gis status buffer by running gis with ARGS asynchronously."
   (when gis--root (setq-local default-directory gis--root))

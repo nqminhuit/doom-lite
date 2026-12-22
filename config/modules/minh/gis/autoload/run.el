@@ -4,8 +4,7 @@
 ;; transients), so loading any cookie'd entry point pulls in what it calls.
 
 (require 'cl-lib)
-;; `string-trim' and friends were already being used on the assumption that
-;; something else had pulled these in.
+;; For `string-trim' and friends.
 (require 'subr-x)
 
 (defgroup gis nil
