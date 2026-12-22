@@ -185,7 +185,7 @@ Exits with status 1 if any errors were found (warnings alone exit 0)."
 
         (print! (success "Detected %d packages") (length doom-packages))
 
-        (let ((envvar-file (doom-profile-dir t doom-profile-init-dir-name "05-doom-env.load.el")))
+        (let ((envvar-file (doom-env-file)))
           (when (and (file-exists-p envvar-file)
                      (let ((normalize (lambda (dirs) (mapcar #'directory-file-name (remq nil dirs)))))
                        (not (equal (funcall normalize (get 'exec-path 'initial-value))
@@ -305,7 +305,7 @@ Exits with status 1 if any errors were found (warnings alone exit 0)."
                 (cl-callf append doom-doctor--errors doom-local-errors)
                 (cl-callf append doom-doctor--warnings doom-local-warnings))))))
     (error
-     (warn! "Attempt to load DOOM failed\n  %s\n"
+     (error! "Attempt to load DOOM failed\n  %s\n"
             (or (cdr-safe ex) (car ex)))
      (setq doom-modules nil)))
 

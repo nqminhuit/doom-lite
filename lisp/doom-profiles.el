@@ -8,6 +8,10 @@
 (defvar doom-profile-init-dir-name "init.d"
   "The subdirectory of `doom-profile-dir'.")
 
+(defun doom-env-file ()
+  "Return the active profile's envvar file."
+  (doom-profile-dir t doom-profile-init-dir-name "05-doom-env.load.el"))
+
 ;;; Profile storage variables
 (defvar doom-profile-generate-functions
   '(doom-profile--generate-init

@@ -551,6 +551,8 @@ If RECURSIVE, includes breadcrumbs leading up to COMMANDSPEC."
              (not (equal docs "TODO")))
     (let ((re "^\\([A-Z0-9 _-]+\\):\n") sections)
       (with-temp-buffer
+        ;; Section headers are capitals only.
+        (setq case-fold-search nil)
         (save-excursion
           (insert "__DOOMDOCS__:\n")
           (insert docs))
@@ -1301,7 +1303,11 @@ format:
   --foo=      equivalent to --foo=1
   --foo=*     omits --foo plus all following arguments
 
-Arguments don't have to be switches either."
+Arguments don't have to be switches either.
+
+An omitted --foo also drops --foo=VALUE (which consumes no following arguments,
+unless --foo=*), and an omitted -x with no count is removed from clusters like
+-xy. A -- argument and everything after it are kept."
   (let ((pred (fn! (not (keywordp %))))
         (args (append (doom-cli-context-whole context)
                       (flatten-list args))))
@@ -1316,12 +1322,28 @@ Arguments don't have to be switches either."
           newargs)
       (when omit
         (while argv
-          (let ((arg (pop argv)))
-            (if-let* ((n (cdr (assoc arg omit))))
-                (if (= n -1)
-                    (setq argv nil)
-                  (dotimes (_ n) (pop argv)))
-              (push arg newargs)))))
+          (let ((arg (pop argv))
+                n)
+            (cond
+             ((equal arg "--")
+              (setq newargs (nconc (reverse (cons arg argv)) newargs)
+                    argv nil))
+             ((setq n (cdr (assoc arg omit)))
+              (if (= n -1)
+                  (setq argv nil)
+                (while (and (> n 0) argv (not (equal (car argv) "--")))
+                  (pop argv)
+                  (cl-decf n))))
+             ((and (string-match "\\`\\(--[^=]+\\)=" arg)
+                   (setq n (cdr (assoc (match-string 1 arg) omit))))
+              (when (= n -1)
+                (setq argv nil)))
+             ((string-match-p "\\`-[[:alpha:]]\\{2,\\}\\'" arg)
+              (let ((letters (seq-remove (fn! (equal (cdr (assoc (string ?- %) omit)) 0))
+                                         (substring arg 1))))
+                (when letters
+                  (push (concat "-" (apply #'string letters)) newargs))))
+             ((push arg newargs))))))
       (doom-cli--exit (cons "$1" (or (nreverse newargs) argv))
                       context))))
 
