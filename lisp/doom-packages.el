@@ -20,8 +20,8 @@
 ;; How this works is: the system reads packages.el files located in each
 ;; activated module, your private config (`doom-user-dir'), and one in
 ;; `doom-core-dir'. These contain `package!' declarations that tell DOOM what
-;; packages to install and where from. To bump a package, edit its `:pin' and
-;; run 'doom sync'.
+;; packages to install and where from. To bump packages, run 'doom bump', which
+;; follows a recipe's `:branch'; or edit a `:pin' by hand and run 'doom sync'.
 ;;
 ;;; Code:
 
@@ -85,7 +85,7 @@ FMT takes the repo \"owner/name\"; :compare also takes the old and new revision.
   "The :files a recipe gets when it has none (the .el files of a package, minus tests and generated files).")
 
 (defconst doom-packages--recipe-keys '(:host :repo :files :compile :branch)
-  "The keys a recipe may have. :branch is accepted but ignored; the pin decides.")
+  "The keys a recipe may have. Only `doom bump' reads :branch; the pin decides the checkout.")
 
 (defconst doom-packages--remote "origin")
 
@@ -1139,7 +1139,8 @@ Accepts the following properties:
               (:exclude GLOB...) removes files. A directory is linked file by
               file. Defaults to `doom-packages--default-files'.
      :compile nil to skip byte-compiling this package.
-     :branch  Accepted but ignored; the pin decides.
+     :branch  The branch `doom bump' follows; the pin still decides what is
+              checked out.
    Any other key is an error at sync.
  :pin STR
    The full 40-character commit hash to check the package out at. Required for
