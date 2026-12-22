@@ -106,15 +106,21 @@ redisplay directly."
                             (m-truncate-my-project-path))
                         'face 'dired-directory)))))))
 
+;; Depth 90 runs after `vc-refresh-state' on `find-file-hook', so the branch is
+;; already in VC's file cache and opening a file doesn't ask git twice.
 (dolist (hook '(find-file-hook after-save-hook after-revert-hook))
-  (add-hook hook #'prot-modeline--update-branch)
+  (add-hook hook #'prot-modeline--update-branch 90)
   (add-hook hook #'prot-modeline--update-project))
-(with-eval-after-load 'magit
-  ;; Also drops the project cache: `m-truncate-my-project-path' caches its
-  ;; `(buffer-name)' fallback when no marker was found, so a repo created
-  ;; after the buffer was opened would never show up otherwise.
-  (add-hook 'magit-post-refresh-hook #'prot-modeline--update-branch)
-  (add-hook 'magit-post-refresh-hook #'prot-modeline--update-project))
+
+(defun prot-modeline--vc-refresh (&rest _)
+  "Update the current buffer's cached branch and project segments."
+  (prot-modeline--update-branch)
+  ;; `m-truncate-my-project-path' caches its `(buffer-name)' fallback, so drop
+  ;; it too or a repo created after the buffer was opened never shows up.
+  (prot-modeline--update-project))
+
+;; Magit refreshes VC in each affected file buffer after e.g. a checkout.
+(advice-add 'vc-refresh-state :after #'prot-modeline--vc-refresh)
 
 ;;; default global configs
 (setq-default mode-line-format
