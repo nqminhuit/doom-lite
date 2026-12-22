@@ -87,13 +87,15 @@
 (ert-deftest minh-modeline/opening-file-asks-git-for-branch-once ()
   (minh-modeline-tests--in-repo
    (lambda (dir)
-     (let* ((calls 0)
-            (counter (lambda (&rest _) (cl-incf calls))))
-       (advice-add 'vc-git--symbolic-ref :before counter)
+     ;; Count processes: `vc-git--symbolic-ref' answers later calls from VC's file cache.
+     (let* ((runs 0)
+            (counter (lambda (_program &optional _in _out _display &rest args)
+                       (when (member "symbolic-ref" args) (cl-incf runs)))))
+       (advice-add 'process-file :before counter)
        (unwind-protect
            (kill-buffer (find-file-noselect (expand-file-name minh-modeline-tests--file dir)))
-         (advice-remove 'vc-git--symbolic-ref counter))
-       (should (= calls 1))))))
+         (advice-remove 'process-file counter))
+       (should (= runs 1))))))
 
 (ert-deftest minh-modeline/refresh-without-file-has-no-branch ()
   (with-temp-buffer
