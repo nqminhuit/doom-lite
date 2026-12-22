@@ -36,7 +36,7 @@ the module at point."
          (modules (progn
                     (when (string-blank-p branch-name)
                       (user-error "No branch given"))
-                    (completing-read-multiple "Modules: "
+                    (completing-read-multiple "Modules (empty for all): "
                                               (gis--parse-modules)
                                               #'prot-common-crm-exclude-selected-p))))
     (gis--call-gis-function (append (list "cb" branch-name) modules)
@@ -97,7 +97,7 @@ The status document already carries it, so this no longer has to ask git."
 (defun gis/prune-local-merged-branch()
   "Delete, in every module, local branches already merged into the chosen base branch."
   (interactive)
-  (let ((branch-name (gis--read-branch "Base branch: ")))
+  (let ((branch-name (gis--read-branch "Delete local branches merged into (all modules): ")))
     (gis--call-gis-function (list "prune" branch-name) "pruning")))
 
 ;;;###autoload
