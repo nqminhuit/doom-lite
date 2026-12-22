@@ -714,11 +714,16 @@ Does nothing if HEAD did not move, so an earlier record stays."
   (let (done)
     (dolist (c commits)
       (let* ((dir (plist-get c :dir))
-             (result (doom-packages--user-git dir "revert" "--no-edit" (plist-get c :sha))))
+             ;; Begun after the preflight, e.g. while the prompt was open: not ours to undo.
+             (busy (or (doom-packages--unfinished-operation dir) (doom-packages--index-dirty-p dir)))
+             (result (if busy
+                         '(1 . "it has an unfinished git operation or staged changes")
+                       (doom-packages--user-git dir "revert" "--no-edit" (plist-get c :sha)))))
         (if (zerop (car result))
             (push dir done)
           ;; Undo only what this revert left behind: its conflict, or changes it could not commit.
-          (let* ((undo (cond ((doom-packages--ref-p dir "REVERT_HEAD") '("revert" "--abort"))
+          (let* ((undo (cond (busy nil)
+                             ((doom-packages--ref-p dir "REVERT_HEAD") '("revert" "--abort"))
                              ((doom-packages--index-dirty-p dir) '("reset" "--merge"))))
                  (stuck (and undo
                              (not (zerop (car (apply #'doom-packages--user-git dir undo))))
