@@ -174,6 +174,26 @@ Returns (UPDATES TOTAL FAILED). UPDATES is a list of plists with :repo, :package
   (unless (zerop (car (doom-packages--git dir "diff" "--quiet" "HEAD")))
     (user-error doom-packages--dirty-checkout-format (abbreviate-file-name dir))))
 
+(defun doom-packages--ref-p (dir ref)
+  "Non-nil if REF resolves in the checkout DIR."
+  (zerop (car (doom-packages--git dir "rev-parse" "--verify" "--quiet" ref))))
+
+(defun doom-packages--index-dirty-p (dir)
+  "Non-nil if the index of the checkout DIR differs from HEAD."
+  (not (zerop (car (doom-packages--git dir "diff" "--cached" "--quiet")))))
+
+(defun doom-packages--unfinished-operation (dir)
+  "The name of the git operation left unfinished in the checkout DIR, or nil."
+  (or (cl-loop for (ref . name) in '(("MERGE_HEAD" . "merge")
+                                     ("CHERRY_PICK_HEAD" . "cherry-pick")
+                                     ("REVERT_HEAD" . "revert"))
+               if (doom-packages--ref-p dir ref) return name)
+      (cl-loop for (state . name) in '(("rebase-merge" . "rebase")
+                                       ("rebase-apply" . "rebase or am")
+                                       ("sequencer" . "cherry-pick or revert"))
+               for path = (cdr (doom-packages--git dir "rev-parse" "--git-path" state))
+               if (file-exists-p (expand-file-name path (file-name-as-directory dir))) return name)))
+
 (defun doom-packages--check-clean (files)
   "Signal a `user-error' unless every file of FILES is tracked and unmodified in git."
   (let ((bad (cl-remove-if
@@ -562,11 +582,19 @@ Does nothing if HEAD did not move, so an earlier record stays."
       (unless (and (file-directory-p dir) (doom-packages--in-head-p dir (plist-get c :sha)))
         (user-error "Commit %s is no longer in %s's history"
                     (doom-packages--abbrev (plist-get c :sha)) (abbreviate-file-name dir)))
+      (when-let* ((operation (doom-packages--unfinished-operation dir)))
+        (user-error "%s has an unfinished %s; finish or abort it first"
+                    (abbreviate-file-name dir) operation))
       (when-let* ((dirty (cl-remove-if
                           (lambda (f) (not (doom-packages--file-dirty-p dir f)))
                           (plist-get c :files))))
         (user-error "%s has uncommitted changes; commit or stash them first"
-                    (mapconcat #'doom-packages--short-path dirty ", "))))))
+                    (mapconcat #'doom-packages--short-path dirty ", ")))
+      ;; A revert commits the index, so git refuses to start one over staged changes.
+      (when (and (not (eq (doom-packages--commit-action c) 'drop))
+                 (doom-packages--index-dirty-p dir))
+        (user-error "%s has staged changes; commit or unstage them first"
+                    (abbreviate-file-name dir))))))
 
 (defun doom-packages--bump-files-preflight (record)
   (let ((edited (cl-remove-if
@@ -670,8 +698,12 @@ Does nothing if HEAD did not move, so an earlier record stays."
              (result (doom-packages--user-git dir "revert" "--no-edit" (plist-get c :sha))))
         (if (zerop (car result))
             (push dir done)
-          (let ((stuck (unless (zerop (car (doom-packages--user-git dir "revert" "--abort")))
-                         (list dir))))
+          ;; Undo only what this revert left behind: its conflict, or changes it could not commit.
+          (let* ((undo (cond ((doom-packages--ref-p dir "REVERT_HEAD") '("revert" "--abort"))
+                             ((doom-packages--index-dirty-p dir) '("reset" "--merge"))))
+                 (stuck (and undo
+                             (not (zerop (car (apply #'doom-packages--user-git dir undo))))
+                             (list dir))))
             ;; --keep, not --hard: other uncommitted work in the repo must survive.
             (dolist (d done)
               (unless (zerop (car (doom-packages--user-git d "reset" "--keep" "HEAD~1")))
