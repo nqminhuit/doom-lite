@@ -11,6 +11,9 @@
 
 (th-add-evil-to-load-path)
 
+;; `utils/config.el' adds to this list, which core's loaddefs define in a real session.
+(defvar doom-real-buffer-modes nil)
+
 (defconst minh-editing--modules (expand-file-name "modules/minh/" (tcd-config-dir)))
 
 (load (expand-file-name "utils/autoload.el" minh-editing--modules) nil t)
