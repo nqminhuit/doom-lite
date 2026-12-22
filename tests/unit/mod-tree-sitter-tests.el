@@ -218,4 +218,21 @@
       (ert-fail (format "Grammars used by set-tree-sitter! but missing from +tree-sitter-module-grammars: %s"
                         (string-join (nreverse offenders) "; "))))))
 
+;; ---- install-grammars.el: the grammar list is derived from the module's table ----
+
+(load (expand-file-name "tests/install-grammars.el" mts--root) nil t)
+
+(ert-deftest mod-ts/install-grammars-every-grammar-has-a-pinned-recipe ()
+  (let ((recipes (ig-recipes)))
+    (dolist (lang ig-languages)
+      (let ((entry (cdr (assq lang recipes))))
+        (should (stringp (nth 0 entry)))
+        ;; REV or, on Emacs 31, COMMIT pins the grammar.
+        (should (or (stringp (nth 1 entry)) (stringp (nth 5 entry))))))))
+
+(ert-deftest mod-ts/install-grammars-covers-javascript-java-and-markdown-inline ()
+  (should (memq 'java ig-languages))
+  (should (memq 'tsx ig-languages))
+  (should (memq 'markdown-inline ig-languages)))
+
 ;;; mod-tree-sitter-tests.el ends here
