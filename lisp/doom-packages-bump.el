@@ -616,7 +616,22 @@ Does nothing if HEAD did not move, so an earlier record stays."
         (user-error "%s is at %s, not %s where doom up left it; roll back by hand"
                     (abbreviate-file-name dir)
                     (doom-packages--abbrev head) (doom-packages--abbrev (plist-get record :to)))))
-    (doom-packages--check-checkout-clean dir)))
+    (doom-packages--check-checkout-clean dir)
+    (doom-packages--check-overwrites dir (plist-get record :from) (plist-get record :to))))
+
+(defun doom-packages--check-overwrites (dir from to)
+  "Signal a `user-error' if resetting DIR from TO to FROM would overwrite untracked files."
+  ;; --no-renames: a renamed file's old path must count as added too.
+  (let ((result (doom-packages--git dir "diff" "--name-only" "-z" "--no-renames" "--diff-filter=A" to from)))
+    (unless (zerop (car result))
+      (user-error "git diff failed in %s: %s" (abbreviate-file-name dir) (cdr result)))
+    (when-let* ((existing (cl-remove-if-not
+                           (lambda (path)
+                             (let ((file (expand-file-name path (file-name-as-directory dir))))
+                               (or (file-exists-p file) (file-symlink-p file))))
+                           (split-string (cdr result) "\0" t))))
+      (user-error "rolling back would overwrite untracked files: %s; move them away first"
+                  (string-join existing ", ")))))
 
 (defun doom-packages--pins-in (text)
   "Alist of (PACKAGE . PIN) for the `package!' forms of TEXT that set a literal :pin."
