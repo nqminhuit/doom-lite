@@ -87,6 +87,10 @@
   (setq-local enable-local-variables nil))
 
 (define-key m-startup-mode-map (kbd "q") #'quit-window)
+(declare-function evil-define-key* "evil-core")
+;; Evil's normal state outranks the mode map, so `q' would record a macro.
+(with-eval-after-load 'evil
+  (evil-define-key* 'normal m-startup-mode-map (kbd "q") #'quit-window))
 
 (defun m-startup-buffer ()
   "Build (or rebuild) and return the startup buffer."
