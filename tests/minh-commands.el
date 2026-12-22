@@ -64,7 +64,7 @@ A name counts if quoted, or if mentioned and public (no `--')."
     (sort (delete-dups (cl-remove-if-not used (minh-commands-defuns config-dir))) #'string<)))
 
 (defun minh-commands-print-bound (config-dir)
-  "Print the bound command names of CONFIG-DIR as one Lisp list."
-  (princ (format "%S" (minh-commands-bound config-dir))))
+  "Print the bound commands of CONFIG-DIR as one Lisp list of symbols."
+  (prin1 (mapcar #'intern (minh-commands-bound config-dir))))
 
 ;;; minh-commands.el ends here
