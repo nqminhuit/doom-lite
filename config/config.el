@@ -90,6 +90,8 @@
 (setq +workspaces-switch-project-function #'dired)
 
 (set-popup-rule! "\\*Async Shell Command\\*" :side 'bottom :size 0.3 :select t :quit 'current)
+;; `:quit nil' so ESC in normal mode doesn't close it mid-edit; the toggle does.
+(set-popup-rule! "^\\*doom:scratch" :side 'bottom :size 0.3 :select t :quit nil)
 
 (dolist (mode '(("/\\.dir-locals\\.el\\'" . emacs-lisp-mode)
                 ("\\.ini\\'" . conf-windows-mode)
