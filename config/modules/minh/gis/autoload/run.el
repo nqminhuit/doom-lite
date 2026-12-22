@@ -187,9 +187,12 @@ spliced into the middle of the document and make it unparsable."
 (defun gis--read-branch (prompt &optional require-match)
   "Read a branch, prompting with PROMPT and offering the local branches gis knows.
 Unless REQUIRE-MATCH, any name is accepted, e.g. a branch that exists only on origin."
-  (let ((completion-ignore-case t)
-        (default-directory (gis--get-gis-marker)))
-    (completing-read prompt (gis--branches) nil require-match)))
+  (let* ((completion-ignore-case t)
+         (default-directory (gis--get-gis-marker))
+         (branch (completing-read prompt (gis--branches) nil require-match)))
+    (when (string-blank-p branch)
+      (user-error "No branch given"))
+    branch))
 
 (defun gis--branches ()
   "Return the branch names known to gis, for completion.

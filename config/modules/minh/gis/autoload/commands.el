@@ -33,9 +33,12 @@ the module at point."
   (let* ((completion-ignore-case t)
          (default-directory (gis--get-gis-marker))
          (branch-name (read-string "Create branch: "))
-         (modules (completing-read-multiple "Modules: "
-                                            (gis--parse-modules)
-                                            #'prot-common-crm-exclude-selected-p)))
+         (modules (progn
+                    (when (string-blank-p branch-name)
+                      (user-error "No branch given"))
+                    (completing-read-multiple "Modules: "
+                                              (gis--parse-modules)
+                                              #'prot-common-crm-exclude-selected-p))))
     (gis--call-gis-function (append (list "cb" branch-name) modules)
                             "branching" t)))
 
