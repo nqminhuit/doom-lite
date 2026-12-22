@@ -11,13 +11,9 @@
   (expand-file-name rel th-root))
 
 ;; Valued defvars make these special in every file, so tests can `let'-bind them.
+;; The other dir variables stay unbound until `th-setup-doom-dirs', as `doom-projects' checks.
 (defvar doom-emacs-dir th-root)
 (defvar doom-core-dir (th-path "lisp/"))
-(defvar doom-user-dir nil)
-(defvar doom-data-dir nil)
-(defvar doom-local-dir nil)
-(defvar doom-state-dir nil)
-(defvar doom-module-load-path nil)
 
 (defvar th-output nil "Lines the stubbed CLI output macros printed, newest first.")
 

@@ -4,6 +4,9 @@
 
 (load (expand-file-name "../packages-harness.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 
+(defvar doom-user-dir)
+(defvar doom-state-dir)
+
 (defconst prt-nothing "Nothing to roll back")
 
 (defmacro prt--with-env (&rest body)

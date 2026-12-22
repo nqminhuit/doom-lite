@@ -13,6 +13,10 @@
 
 (th-setup-doom-dirs "pbt" 'user 'data 'local 'state)
 
+;; `let'-bound by the tests below; declared here so the bindings are dynamic.
+(defvar doom-user-dir)
+(defvar doom-state-dir)
+
 (th-stub-cli-output)
 
 (th-load-packages "lisp/doom-packages-bump.el")

@@ -4,6 +4,9 @@
 
 (load (expand-file-name "../packages-harness.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 
+(defvar doom-state-dir)
+(defvar doom-user-dir)
+
 ;;; Tests
 
 (ert-deftest pbt-bumps-only-repos-with-new-commits ()
