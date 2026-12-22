@@ -52,7 +52,7 @@
 
 ;; Packages are not installed here, so their functions and variables are always unknown in
 ;; config files. Those two classes are enforced there only for names this repo defines.
-(defconst cc-config-repo-name "\\`\\(?:m[-/]\\|mtime/\\|my[-/]\\|gis[-/]\\|prot-\\|containerfile-\\|powershell-\\|\\+\\)"
+(defconst cc-config-repo-name "\\`\\(?:m[-/]\\|mtime/\\|my[-/]\\|gis[-/]\\|prot-\\|containerfile-\\|powershell-\\|evil-change-without-register\\'\\|\\+\\)"
   "Prefixes of the symbols defined by config/modules/minh.")
 
 (defconst cc-config-lenient '("function not known to be defined" "free variable"))

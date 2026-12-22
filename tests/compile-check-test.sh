@@ -14,6 +14,7 @@ STRINGS=lisp/lib/strings.el
 UTILS=config/modules/minh/utils/autoload.el
 ALLOW=tests/compile-allow.eld
 CLI_ENTRY='("lisp/doom-cli.el" "Unused lexical variable ‘i’" "False positive: test")'
+OPERATOR_ENTRY='("config/modules/minh/utils/config.el" "evil-change-without-register" "false positive")'
 PROBE_FN='(defun doom--cc-probe () (doom--no-such-fn-xyz))'
 OBSOLETE_FN='(defun doom--cc-obsolete () (point-at-bol))'
 FREE_FN='(defun doom--cc-free () doom--no-such-var-xyz)'
@@ -112,7 +113,7 @@ check "config containerfile function is reported" grep -qE "^$UTILS:[0-9]+: \[fu
 # e. allow-list entry that matches nothing
 dir=$(new_copy unused-entry)
 copies+=("$dir")
-write_allow "$dir" "$CLI_ENTRY" '("lisp/doom.el" "no such warning" "test")'
+write_allow "$dir" "$CLI_ENTRY" "$OPERATOR_ENTRY" '("lisp/doom.el" "no such warning" "test")'
 run_check "$dir"
 check "unused allow-list entry exits 1" [ "$RC" -eq 1 ]
 check "unused allow-list entry is reported" grep -qF 'unused entry' <<<"$OUT"
@@ -137,7 +138,7 @@ check "allow-list entry with blank reason is reported" grep -qF 'has no reason' 
 dir=$(new_copy allowed)
 copies+=("$dir")
 append_line "$dir/$STRINGS" "$PROBE_FN"
-write_allow "$dir" "$CLI_ENTRY" '("lisp/lib/strings.el" "doom--no-such-fn-xyz" "test")'
+write_allow "$dir" "$CLI_ENTRY" "$OPERATOR_ENTRY" '("lisp/lib/strings.el" "doom--no-such-fn-xyz" "test")'
 run_check "$dir"
 check "allow-listed probe exits 0" [ "$RC" -eq 0 ]
 check "allow-listed probe ends with ok" [ "$(last_line)" = "compile-check: ok" ]
