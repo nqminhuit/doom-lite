@@ -119,7 +119,7 @@ Three commands, run from a terminal with Doom Lite selected (`~/.config/emacs/bi
 
 A pinned repo that cannot be resolved (e.g. a forge outage) fails the run at `bump`, since a fresh install would fail too.
 
-It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) a copy of that result as `last-result` and a one-line `last-status` (`ok <date> <n> updated`, `no-updates <date>` or `fail <date> <step> <log>`) next to it; it never commits or pushes, and leaves `~/.config/doom-lite` and this checkout alone. The canary skips the exact-layout fixture test (`DOOM_LAYOUT_FIXTURE_SKIP=1`) since a bump can change package file lists; after a real bump regenerate it with `emacs --batch -Q -l tests/unit/packages-layout-tests.el -f pl-test-write-fixture`.
+It writes `~/.local/state/doom-lite-canary/<date>.log` (newest 30 kept) a copy of that result as `last-result` and a one-line `last-status` (`ok <date> <n> updated`, `no-updates <date>` or `fail <date> <step> <log>`) next to it; it never commits or pushes, and leaves `~/.config/doom-lite` and this checkout alone.
 
 #### Daily canary on GitHub
 

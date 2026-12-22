@@ -100,7 +100,7 @@ keep_result
 # Run even when nothing bumped, to catch config and environment drift.
 run_step sync "$dir/bin/doom" -! sync
 run_step smoke env DOOM_LITE_CONFIG="$CONFIG" "$dir/tests/smoke.sh"
-run_step tests env DOOM_LAYOUT_FIXTURE_SKIP=1 "$dir/tests/run.sh"
+run_step tests "$dir/tests/run.sh"
 
 if [[ $n -eq 0 ]]; then
   finish "no-updates $TODAY" 0 "no updates"
