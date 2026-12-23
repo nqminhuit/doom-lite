@@ -644,7 +644,7 @@
 ;;; The files a bump rewrites
 
 (ert-deftest pbt-package-files-are-the-enabled-ones-in-load-order ()
-  (let* ((root (file-name-as-directory (make-temp-file "pbt-mods" t)))
+  (let* ((root (file-name-as-directory (file-truename (make-temp-file "pbt-mods" t))))
          (doom-modules nil)
          (files (cl-loop for name in '("late" "early" "off")
                          collect (format "%stools/%s/packages.el" root name))))
@@ -659,6 +659,29 @@
           (should (equal (cl-remove-if-not (lambda (file) (string-prefix-p root file))
                                            (doom-packages--package-files))
                          (list (nth 1 files) (nth 0 files)))))
+      (delete-directory root t))))
+
+(ert-deftest pbt-config-behind-a-symlink-counts-as-tracked ()
+  "A clean packages.el reached through a symlink into its repo can be bumped."
+  (let* ((root (file-name-as-directory (file-truename (make-temp-file "pbt-link" t))))
+         (doom-modules nil)
+         (real (concat root "repo/config/packages.el"))
+         (link (concat root "link")))
+    (unwind-protect
+        (progn
+          (pbt--write real "")
+          (pbt--git (concat root "repo") "init" "--quiet")
+          (pbt--git (concat root "repo") "add" "-A")
+          (pbt--git (concat root "repo") "commit" "--quiet" "-m" "base")
+          (make-symbolic-link (concat root "repo/config") link)
+          (doom-modules-initialize)
+          (doom-module--put '(:tools . linked) :path (file-name-as-directory link) :depth '(0 . 0))
+          (let ((files (cl-remove-if-not (lambda (file) (string-prefix-p root file))
+                                         (doom-packages--package-files))))
+            (should (equal files (list real)))
+            (should-not (doom-packages--check-clean files))
+            (pbt--write real ";; wip\n")
+            (should-error (doom-packages--check-clean files) :type 'user-error)))
       (delete-directory root t))))
 
 ;;; packages-bump-tests.el ends here
