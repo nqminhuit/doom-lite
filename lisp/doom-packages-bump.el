@@ -36,11 +36,12 @@ SHA is nil, with ERROR set, if REF could not be resolved."
         (doom-packages--git-async default-directory (list "ls-remote" remote ref) finish))))))
 
 (defun doom-packages--package-files ()
-  "The packages.el files `doom-package-list' reads, in load order."
+  "The packages.el files `doom-package-list' reads, in load order.
+Real paths: git rejects one through a symlinked `doom-user-dir' as outside its repo."
   (cl-loop for key in (doom-module-list)
            for file = (or (doom-module-expand-path key doom-module-packages-file)
                           (doom-module-locate-path key doom-module-packages-file))
-           if (and file (file-exists-p file)) collect file))
+           if (and file (file-exists-p file)) collect (file-truename file)))
 
 (defun doom-packages--find-pin-form (package)
   "Return (FILE BEG END) of the last `package!' form of PACKAGE that sets :pin."
