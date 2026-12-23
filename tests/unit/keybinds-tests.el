@@ -437,13 +437,15 @@
      (evil-insert-state)
      (should (eq (key-binding (kbd "C-r")) #'evil-paste-from-register)))))
 
-(kbt--test minh-dired-copy-path-not-global
+(kbt--test minh-copy-path-on-spc-y
+  (let ((doom-leader-map (make-sparse-keymap)))
+    (kbt--load-keybindings-config)
+    (should (eq (kbt--lookup doom-leader-map "y") #'+default/yank-path-at-point))))
+
+(kbt--test minh-dired-c-t-unbound
   (let ((doom-leader-map (make-sparse-keymap)))
     (kbt--load-keybindings-config)
     (require 'dired)
-    (should-not (kbt--lookup doom-leader-map "y"))
-    (should (commandp (kbt--state-lookup 'normal dired-mode-map
-                                         (concat doom-localleader-key " y"))))
     (should-not (kbt--state-lookup 'normal dired-mode-map "C-t"))))
 
 ;;; no general

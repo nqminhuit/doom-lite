@@ -51,14 +51,6 @@
          :n "q" #'kill-current-buffer
          :n "I" #'m/magit-copy-current-branch)
  (:after dired :map dired-mode-map :n "C-t" nil) ;; dont need images command in dired
- (:after dired
-         :map dired-mode-map
-         :localleader
-         :desc "Copy filename absolute path"
-         "y" (cmd!
-              (let ((filename (dired-get-filename)))
-                (kill-new filename)
-                (message "Copied: %s" filename))))
  (:after markdown-ts-mode
          :map (markdown-ts-mode-map markdown-ts-view-mode-map)
          :localleader
@@ -78,6 +70,7 @@
  ;; -----------------------------------------------------------------
  (:leader
   :desc "Find file from project root" "." #'m/find-file-in-project-root
+  :desc "Copy absolute path" "y" #'+default/yank-path-at-point
   (:prefix ("k" . "personal")
            :desc "Find my temp files" "x" #'m/find-in-my-tmp
            (:prefix ("h" . "highlight")
@@ -118,6 +111,8 @@
  ;; buffers alone, wrap the global command instead of trying to shadow it
  ;; per-mode.
  (:leader :desc "Magit status" "g g" #'gis/magit-status-or-status))
+
+(declare-function +default/yank-path-at-point "../../../../modules/config/default/autoload/text")
 
 ;; Reserve M-1..M-0 in ghostel for switching workspace.
 (defmacro m--ghostel-unbind-workspace-keys! ()
