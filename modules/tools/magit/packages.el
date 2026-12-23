@@ -21,9 +21,9 @@
 ;; magit-section: dependency of magit, built from magit's repo
 (package! magit-section
   :recipe (:host github :repo "magit/magit" :files ("lisp/magit-section.el"))
-  :pin "bb4eb3011d6fd94df3fe4eeb26ec073e3c46c396")
+  :pin "746581def259baf8755522d11e5485363d5bb14f")
 
 (package! magit
   :recipe (:host github :repo "magit/magit"
            :files ("lisp/magit*.el" "lisp/git-*.el" (:exclude "lisp/magit-section.el")))
-  :pin "bb4eb3011d6fd94df3fe4eeb26ec073e3c46c396")
+  :pin "746581def259baf8755522d11e5485363d5bb14f")
