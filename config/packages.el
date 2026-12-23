@@ -12,7 +12,7 @@
 (package! gemit :recipe (:host github :repo "nqminhuit/gemit")
   :pin "1291108abbb1945884941d3f928f718485dcb29f")
 (package! s3-manager :recipe (:host github :repo "nqminhuit/s3-manager.el")
-  :pin "5abb3df5385138edc4d24d331700121b6e329527")
+  :pin "e2a7be43b9bf75e39f8c6ffbfb1c9aaca14ca1ab")
 ;; (package! ecim :recipe (:host github :repo "nqminhuit/ecim"))
 (package! podel :recipe (:host github :repo "nqminhuit/podel")
   :pin "42e3db2078ab7dd3fadada2e3d84db89c7607bb8")
