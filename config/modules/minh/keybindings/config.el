@@ -172,7 +172,9 @@ STATE, when non-nil, is the evil state keyword, repeated per key as `map!' reset
 
    ;; Keep `m' marking in s3-manager even if an Evil aux binding shadows the mode map.
    (:map s3-manager-mode-map
-         :n "m" #'s3-manager-mark))
+         :n "m" #'s3-manager-mark
+         ;; So `SPC y' copies the row's s3:// address; there is no local path.
+         [remap +default/yank-path-at-point] #'s3-manager-copy-uri))
 
   ;; Dired's `C' cannot be bound through `dired-mode-map' above.
   ;; `evil-collection-dired' binds "C" to `dired-do-copy' in normal state, an
