@@ -442,6 +442,24 @@
     (kbt--load-keybindings-config)
     (should (eq (kbt--lookup doom-leader-map "y") #'+default/yank-path-at-point))))
 
+(defvar s3-manager-mode-map)
+(defvar dired-mode-hook)
+
+(kbt--test minh-spc-y-copies-the-s3-address-in-a-listing
+  (let ((doom-leader-map (make-sparse-keymap))
+        (s3-manager-mode-map (make-sparse-keymap))
+        (dired-mode-hook nil)
+        (locate (symbol-function 'locate-library)))
+    (cl-letf (((symbol-function 'locate-library)
+               (lambda (library &rest args)
+                 (or (equal library "s3-manager") (apply locate library args)))))
+      (kbt--load-keybindings-config))
+    (with-temp-buffer
+      (should-not (command-remapping '+default/yank-path-at-point))
+      (use-local-map s3-manager-mode-map)
+      (should (eq (command-remapping (kbt--lookup doom-leader-map "y"))
+                  #'s3-manager-copy-uri)))))
+
 (kbt--test minh-dired-c-t-unbound
   (let ((doom-leader-map (make-sparse-keymap)))
     (kbt--load-keybindings-config)
