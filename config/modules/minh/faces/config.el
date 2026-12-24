@@ -4,7 +4,7 @@
 ;; the right point in startup (and on `server-after-make-frame-hook'), so
 ;; a daemon's first frame comes up themed.  `custom-set-faces!' below is
 ;; applied from `doom-load-theme-hook', so it composes either way.
-(setq doom-theme 'modus-operandi)
+(setq doom-theme 'champagne)
 
 (custom-set-faces!
   '(font-lock-comment-face :inherit shadow :slant italic)
