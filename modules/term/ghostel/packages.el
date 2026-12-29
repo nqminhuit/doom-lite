@@ -4,9 +4,9 @@
 (package! ghostel
   :recipe (:host github :repo "dakra/ghostel"
            :files (:defaults "etc" "src" "vendor" "build.zig" "build.zig.zon" "symbols.map"))
-  :pin "9a7929ad4a42fd5e7f6f78f53f6944f66222fe21")
+  :pin "1539e37c760c2130eb57c2112fd0e98ecc21deda")
 
 (package! evil-ghostel
   :recipe (:host github :repo "dakra/ghostel"
            :files ("extensions/evil-ghostel/*.el"))
-  :pin "9a7929ad4a42fd5e7f6f78f53f6944f66222fe21")
+  :pin "1539e37c760c2130eb57c2112fd0e98ecc21deda")
