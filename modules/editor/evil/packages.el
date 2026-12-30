@@ -48,4 +48,4 @@
 
 (package! evil-collection
   :recipe (:host github :repo "emacs-evil/evil-collection" :files (:defaults "modes"))
-  :pin "bbb81536164cdc29271c73f9fdc954e220265044")
+  :pin "0b7285f1b5f5ae8ada3dff223e55dc748ea27b38")
