@@ -7,7 +7,7 @@
 
 (defconst pl-test-builtins
   '(compat project eldoc seq external-completion which-key use-package flymake
-    vc vc-annotate smerge-mode eglot jsonrpc xref transient treesit))
+    vc vc-annotate smerge-mode eglot jsonrpc xref treesit))
 
 (defun pl-test--path (rel) (expand-file-name rel pl-test-root))
 
