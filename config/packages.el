@@ -6,7 +6,7 @@
 ;; with `doom bump [PACKAGE]'. Disable a module's package with `:disable t'.
 
 (package! pulsar :recipe (:host github :repo "protesilaos/pulsar")
-  :pin "4756d7137fc194ae9eff844d05f9b6d9c5fbc058")
+  :pin "dcfdf5857bc2869ede758cbdf81ccf6b7f534334")
 (package! ecoin :recipe (:host github :repo "nqminhuit/ecoin")
   :pin "86e4c1916b61b802cb74123d02c0b355fb93e02e")
 (package! gemit :recipe (:host github :repo "nqminhuit/gemit")

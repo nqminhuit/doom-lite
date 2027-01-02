@@ -11,7 +11,7 @@
   :pin "1225ee3d079cd5347eae2bca8eefc189cf112a75")
 (package! cond-let
   :recipe (:host github :repo "tarsius/cond-let")
-  :pin "b992b54d3958c1f76abb05ecd6f60c645aefd647")
+  :pin "b07b86d81783df3ab6e862485906733bfd11e859")
 
 ;; llama: dependency of magit
 (package! llama
@@ -20,13 +20,13 @@
 ;; with-editor: dependency of magit
 (package! with-editor
   :recipe (:host github :repo "magit/with-editor")
-  :pin "c4629bb44e54eb24fa3cd8b99779d7cb8f14d868")
+  :pin "15b6fba48031d0515f3af1798bd9d0187d7ba8c8")
 ;; magit-section: dependency of magit, built from magit's repo
 (package! magit-section
   :recipe (:host github :repo "magit/magit" :files ("lisp/magit-section.el"))
-  :pin "746581def259baf8755522d11e5485363d5bb14f")
+  :pin "5cf8e7bdf0cbaaf792fa20ad010c9b2fad7a11a3")
 
 (package! magit
   :recipe (:host github :repo "magit/magit"
            :files ("lisp/magit*.el" "lisp/git-*.el" (:exclude "lisp/magit-section.el")))
-  :pin "746581def259baf8755522d11e5485363d5bb14f")
+  :pin "5cf8e7bdf0cbaaf792fa20ad010c9b2fad7a11a3")
