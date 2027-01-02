@@ -276,8 +276,6 @@
       (flymake-error-echo-at-eol :inherit flymake-end-of-line-diagnostics-face :foreground ,red)
       (flymake-warning-echo-at-eol :inherit flymake-end-of-line-diagnostics-face :foreground ,orange)
       (flymake-note-echo-at-eol :inherit flymake-end-of-line-diagnostics-face :foreground ,green)
-      (flyspell-incorrect :underline (:style wave :color ,red))
-      (flyspell-duplicate :underline (:style wave :color ,gold))
       (eglot-highlight-symbol-face :underline ,border)
       (eglot-mode-line :foreground ,blue)
       (eglot-diagnostic-tag-unnecessary-face :underline (:style wave :color ,teal))
